@@ -2,11 +2,11 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
-import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Animated, FlatList, Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Alert, Animated, FlatList, Image, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { PanGestureHandler, State } from 'react-native-gesture-handler';
-import SlideToConfirm from '../components/SlideToConfirm';
 import { fetchApartmentComplexes, fetchDeliveries, saveDeliveryProof, updateDeliveryStatus, uploadDeliveryPhoto } from '../services/deliveryService';
+import { initiateRazorpayPayment } from '../services/razorpayService';
 import { testSupabaseConnection } from '../services/supabase';
 
 const COMPLETED_STORAGE_KEY = '@freshin10_completed_deliveries';
@@ -46,6 +46,11 @@ export default function OrdersScreen() {
   const [showDoneModal, setShowDoneModal] = useState(false);
   // State for swipeable slider position (DONE modal)
   const [sliderPosition] = useState(new Animated.Value(0));
+  // State for custom alert modals (replacing Alert.alert with green OK buttons)
+  const [showCustomAlert, setShowCustomAlert] = useState(false);
+  const [customAlertTitle, setCustomAlertTitle] = useState('');
+  const [customAlertMessage, setCustomAlertMessage] = useState('');
+  const [customAlertOnPress, setCustomAlertOnPress] = useState(null);
   // Note: Payment slider now uses SlideToConfirm component (no local state needed)
   // Apartment/Tower/Floor/Flat selection state
   const [apartmentComplexes, setApartmentComplexes] = useState([]);
@@ -55,12 +60,22 @@ export default function OrdersScreen() {
   // Supabase data state
   const [supabaseDeliveries, setSupabaseDeliveries] = useState([]);
   const [isLoadingDeliveries, setIsLoadingDeliveries] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [useSupabaseData, setUseSupabaseData] = useState(false);
+  const [databaseError, setDatabaseError] = useState(null); // Global error state
 
   // Transform Supabase delivery data to match app format
   const transformSupabaseDelivery = (delivery) => {
+    // #region agent log
+    fetch('http://127.0.0.1:7242/ingest/eeefce4b-ab2c-454c-9d53-03a29d98d048',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'OrdersScreen.js:66',message:'transformSupabaseDelivery called',data:{hasDelivery:!!delivery,hasFloorNumber:!!delivery?.floor_number,floorNumberValue:delivery?.floor_number},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'D'})}).catch(()=>{});
+    // #endregion
     // The fetchDeliveries function already returns data in the correct format
     // This function ensures compatibility and handles edge cases
+    // PRODUCTION: Map floor_number (DB string) to floor (integer) using parseInt with radix 10
+    const floorValue = delivery.floor || (delivery.floor_number ? parseInt(delivery.floor_number, 10) || 0 : 0);
+    // #region agent log
+    fetch('http://127.0.0.1:7242/ingest/eeefce4b-ab2c-454c-9d53-03a29d98d048',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'OrdersScreen.js:78',message:'Floor value calculated',data:{floorValue,originalFloor:delivery?.floor,floorNumber:delivery?.floor_number,parsedFloor:delivery?.floor_number?parseInt(delivery.floor_number,10):null},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'D'})}).catch(()=>{});
+    // #endregion
     return {
       id: delivery.id || delivery.order_id || `ORD-${delivery.id}`,
       order_id: delivery.order_id || delivery.id,
@@ -69,7 +84,8 @@ export default function OrdersScreen() {
       customer_name: delivery.customer_name || delivery.customer || 'Unknown Customer',
       // Apartment details
       tower: delivery.tower || null,
-      floor: delivery.floor || (delivery.floor_number ? parseInt(delivery.floor_number) : null) || null,
+      // PRODUCTION: Map floor_number (DB) to floor using parseInt with radix 10
+      floor: floorValue,
       flat: delivery.flat || delivery.room_number || null,
       wing: delivery.wing || null,
       block: delivery.block || null,
@@ -99,10 +115,11 @@ export default function OrdersScreen() {
       // Rating and review
       rating: delivery.rating || null,
       review: delivery.review || delivery.customer_review || null,
-      // Status information
-      status: delivery.delivery_status || delivery.status || 'pending',
-      delivery_status: delivery.delivery_status || 'pending',
-      order_status: delivery.order_status || 'pending',
+      // Status information - PRODUCTION: Use status (from orders table) to match SQL schema
+      // Schema.sql: status is 'pending' or 'delivered' (lowercase)
+      status: (delivery.status || 'pending').toLowerCase(),
+      delivery_status: (delivery.status || 'pending').toLowerCase(), // Keep for backward compatibility
+      order_status: (delivery.order_status || delivery.status || 'pending').toLowerCase(),
       proof_photo_url: delivery.proof_photo_url || null,
       delivery_location_lat: delivery.delivery_location_lat || null,
       delivery_location_lng: delivery.delivery_location_lng || null,
@@ -129,12 +146,26 @@ export default function OrdersScreen() {
   };
 
   // Fetch deliveries from Supabase
-  const loadDeliveriesFromSupabase = async () => {
+  const loadDeliveriesFromSupabase = async (isRefresh = false) => {
+    // #region agent log
+    fetch('http://127.0.0.1:7242/ingest/eeefce4b-ab2c-454c-9d53-03a29d98d048',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'OrdersScreen.js:148',message:'loadDeliveriesFromSupabase called',data:{isRefresh},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'E'})}).catch(()=>{});
+    // #endregion
     try {
-      setIsLoadingDeliveries(true);
-      console.log('🔄 OrdersScreen: Starting to load deliveries from Supabase...');
+      if (isRefresh) {
+        setIsRefreshing(true);
+      } else {
+        setIsLoadingDeliveries(true);
+      }
+      setDatabaseError(null); // Clear any previous errors
       
+      console.log('🔄 OrdersScreen: Starting to load deliveries from Supabase...');
+      // #region agent log
+      fetch('http://127.0.0.1:7242/ingest/eeefce4b-ab2c-454c-9d53-03a29d98d048',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'OrdersScreen.js:157',message:'Before fetchDeliveries call',data:{isRefresh},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'E'})}).catch(()=>{});
+      // #endregion
       const deliveries = await fetchDeliveries();
+      // #region agent log
+      fetch('http://127.0.0.1:7242/ingest/eeefce4b-ab2c-454c-9d53-03a29d98d048',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'OrdersScreen.js:159',message:'After fetchDeliveries call',data:{deliveriesCount:deliveries?.length,hasDeliveries:!!deliveries},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'E'})}).catch(()=>{});
+      // #endregion
       console.log('📦 OrdersScreen: Received deliveries from fetchDeliveries:', deliveries?.length || 0);
       
       if (deliveries && deliveries.length > 0) {
@@ -145,18 +176,72 @@ export default function OrdersScreen() {
         setUseSupabaseData(true);
         console.log('✅ OrdersScreen: Using Supabase data');
       } else {
-        console.log('⚠️ OrdersScreen: No deliveries found, using demo data');
-        // No data from Supabase, use demo data
+        // PRODUCTION: No demo data - show error state instead
+        console.log('⚠️ OrdersScreen: No deliveries found');
         setUseSupabaseData(false);
+        setSupabaseDeliveries([]); // Empty array - no demo data
+        setDatabaseError({
+          message: 'No deliveries found in database',
+          type: 'empty',
+        });
       }
     } catch (error) {
-      console.error('❌ OrdersScreen: Error loading deliveries from Supabase:', error);
-      console.error('Error stack:', error.stack);
-      console.error('Error details:', JSON.stringify(error, null, 2));
-      // Fallback to demo data on error
+      // #region agent log
+      fetch('http://127.0.0.1:7242/ingest/eeefce4b-ab2c-454c-9d53-03a29d98d048',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'OrdersScreen.js:164',message:'Error in loadDeliveriesFromSupabase',data:{errorCode:error?.code,errorMessage:error?.message,errorName:error?.name},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'F'})}).catch(()=>{});
+      // #endregion
+      // Enhanced error logging with raw error details from service call
+      console.error('❌ OrdersScreen: Error loading deliveries from Supabase');
+      console.error('Raw error object:', error);
+      console.error('Error code:', error?.code);
+      console.error('Error message:', error?.message);
+      console.error('Error details:', error?.details);
+      console.error('Error hint:', error?.hint);
+      console.error('Error stack:', error?.stack);
+      console.error('Full error JSON:', JSON.stringify(error, null, 2));
+      
+      // Check for database constraint violations
+      if (error?.code) {
+        if (error.code === '23503') {
+          console.error('🔴 Foreign key constraint violation detected');
+        } else if (error.code === '23514') {
+          console.error('🔴 Check constraint violation detected');
+        } else if (error.code === 'PGRST204' || error.code === 'PGRST205') {
+          console.error('🔴 PostgREST constraint violation detected');
+        }
+      }
+      
+      // PRODUCTION: No demo data - show error state with raw error message
       setUseSupabaseData(false);
+      setSupabaseDeliveries([]); // Empty array - no demo data
+      const errorMessage = error?.message || 'Failed to load deliveries from database';
+      const rawError = JSON.stringify(error, null, 2);
+      
+      setDatabaseError({
+        message: errorMessage,
+        type: 'error',
+        error: error,
+        rawError: rawError, // Include raw error for debugging
+      });
+      
+      // PRODUCTION: Show Alert with raw error message for debugging
+      Alert.alert(
+        'Database Connection Error',
+        `${errorMessage}\n\nRaw Error:\n${rawError}`,
+        [
+          { text: 'OK', style: 'default' },
+          { 
+            text: 'Retry', 
+            style: 'default',
+            onPress: () => {
+              loadDeliveriesFromSupabase(false);
+            }
+          }
+        ],
+        { cancelable: true }
+      );
     } finally {
       setIsLoadingDeliveries(false);
+      setIsRefreshing(false);
       console.log('🏁 OrdersScreen: Finished loading deliveries');
     }
   };
@@ -203,9 +288,16 @@ export default function OrdersScreen() {
     return () => clearTimeout(timeoutId);
   }, []);
 
-  // Reload when screen comes into focus
+  // Pull to refresh handler - PRODUCTION: Memoized for performance
+  const onRefresh = useCallback(() => {
+    loadDeliveriesFromSupabase(true);
+  }, []);
+
+  // PRODUCTION: Auto-refresh - Reload data when screen comes into focus
+  // This ensures counts update immediately when switching between Dashboard and Orders
   useFocusEffect(
-    React.useCallback(() => {
+    useCallback(() => {
+      // Reload all data to ensure fresh counts from Supabase
       loadCompletedDeliveries();
       loadPhotos();
       loadMissedDeliveries();
@@ -213,184 +305,15 @@ export default function OrdersScreen() {
       if (!selectedApartmentFromParams) {
         loadApartmentComplexes();
       }
-      loadDeliveriesFromSupabase();
+      // Always reload deliveries from Supabase to get latest counts
+      loadDeliveriesFromSupabase(false);
     }, [selectedApartmentFromParams])
   );
 
-  // Use Supabase data if available, otherwise use demo data
+  // PRODUCTION: Use ONLY Supabase data - no demo data fallback
   const allDeliveries = useSupabaseData && supabaseDeliveries.length > 0 
     ? supabaseDeliveries 
-    : [
-        {
-          id: 'ORD-1001',
-          customer: 'Amit Verma',
-          tower: 'A',
-          floor: 15,
-          flat: '1501',
-          wing: 'East',
-          block: '1',
-          building_name: 'DLF Westend Heights',
-          city: 'Bengaluru',
-        },
-        {
-          id: 'ORD-1002',
-          customer: 'Neha Singh',
-          tower: 'A',
-          floor: 14,
-          flat: '1403',
-          wing: 'East',
-          block: '1',
-          building_name: 'DLF Westend Heights',
-          city: 'Bengaluru',
-        },
-        {
-          id: 'ORD-1003',
-          customer: 'Rahul Mehta',
-          tower: 'B',
-          floor: 10,
-          flat: '1002',
-          wing: 'Central',
-          block: '2',
-          rating: 5,
-          review: 'Super fast, very polite. Fruits arrived perfectly fresh.',
-          building_name: 'DLF Westend Heights',
-          city: 'Bengaluru',
-        },
-        {
-          id: 'ORD-1004',
-          customer: 'Priya Nair',
-          tower: 'C',
-          floor: 8,
-          flat: '803',
-          wing: 'West',
-          block: '3',
-          rating: 4,
-          review: 'On time and accurate order. Could improve packaging slightly.',
-          building_name: 'Prestige Song of the South',
-          city: 'Bengaluru',
-        },
-        {
-          id: 'ORD-1005',
-          customer: 'Raj Verma',
-          tower: 'G',
-          floor: 29,
-          flat: '2901',
-          wing: 'West',
-          block: '6',
-          building_name: 'Prestige Song of the South',
-          city: 'Bengaluru',
-        },
-        {
-          id: 'ORD-1006',
-          customer: 'Raj Aditya',
-          tower: 'C',
-          floor: 39,
-          flat: '3903',
-          wing: 'North',
-          block: '2',
-          building_name: 'Prestige Song of the South',
-          city: 'Bengaluru',
-        },
-        {
-          id: 'ORD-1007',
-          customer: 'Raj Raju',
-          tower: 'G',
-          floor: 40,
-          flat: '4003',
-          wing: 'South',
-          block: '10',
-          building_name: 'SNN Raj Lakeview',
-          city: 'Bengaluru',
-        },
-        {
-          id: 'ORD-1008',
-          customer: 'Raj Raju panjabi',
-          tower: 'A',
-          floor: 10,
-          flat: '1003',
-          wing: 'South',
-          block: '10',
-          building_name: 'SNN Raj Lakeview',
-          city: 'Bengaluru',
-        },
-        {
-          id: 'ORD-1009',
-          customer: 'Raj Raju Jain',
-          tower: 'A',
-          floor: 10,
-          flat: '1004',
-          wing: 'South',
-          block: '10',
-          building_name: 'SNN Raj Lakeview',
-          city: 'Bengaluru',
-        },
-        {
-          id: 'ORD-1010',
-          customer: 'Raj Raju Marathi',
-          tower: 'A',
-          floor: 11,
-          flat: '1103',
-          wing: 'South',
-          block: '10',
-          building_name: 'SNN Raj Lakeview',
-          city: 'Bengaluru',
-        },
-        {
-          id: 'ORD-1011',
-          customer: 'Raj Raju Gujarati',
-          tower: 'D',
-          floor: 1,
-          flat: '103',
-          wing: 'East',
-          block: '50',
-          building_name: 'SNN Raj Lakeview',
-          city: 'Bengaluru',
-        },
-        {
-        id: 'ORD-1012',
-        customer: 'Raj Raju Gaikwad ',
-        tower: 'E',
-        floor: 4,
-        flat: '403',
-        wing: 'East',
-        block: '50',
-        building_name: 'DLF Westend Heights',
-        city: 'Bengaluru',
-      },
-      {
-        id: 'ORD-1013',
-        customer: 'Raj Raju Kannad',
-        tower: 'F',
-        floor: 5,
-        flat: '503',
-        wing: 'East',
-        block: '50',
-        building_name: 'DLF Westend Heights',
-        city: 'Bengaluru',
-      },
-      {
-      id: 'ORD-1014',
-      customer: 'Raj Raju Marathi',
-      tower: 'G',
-      floor: 6,
-      flat: '601',
-      wing: 'West',
-      block: '10',
-      building_name: 'Prestige Song of the South',
-      city: 'Bengaluru',
-    },
-    {
-      id: 'ORD-1015',
-      customer: 'Raj Raju panwari',
-      tower: 'G',
-      floor: 6,
-      flat: '602',
-      wing: 'West',
-      block: '10',
-      building_name: 'dlf westend heights',
-      city: 'Bengaluru',
-    },
-   ];
+    : []; // Empty array - no demo data
 
   const loadCompletedDeliveries = async () => {
     try {
@@ -459,19 +382,14 @@ export default function OrdersScreen() {
   const handleMarkAsMissed = async (orderId) => {
     try {
       await saveMissedDelivery(orderId);
-      Alert.alert(
-        'Delivery Marked as Missed',
-        'This delivery has been marked as missed. You will be redirected to the apartment complexes section to double-check.',
-        [
-          {
-            text: 'OK',
-            onPress: () => {
-              // Navigate to Dashboard (apartment complexes section)
-              navigation.navigate('Dashboard');
-            },
-          },
-        ]
-      );
+      // Show custom alert with green OK button
+      setCustomAlertTitle('Delivery Marked as Missed');
+      setCustomAlertMessage('This delivery has been marked as missed. You will be redirected to the apartment complexes section to double-check.');
+      setCustomAlertOnPress(() => {
+        setShowCustomAlert(false);
+        navigation.navigate('Dashboard');
+      });
+      setShowCustomAlert(true);
     } catch (error) {
       console.error('Error marking delivery as missed:', error);
       Alert.alert('Error', 'Failed to mark delivery as missed. Please try again.');
@@ -577,30 +495,82 @@ export default function OrdersScreen() {
 
   // Helper function to strictly match delivery to apartment complex
   // Each order should belong to only one apartment complex
-  // REQUIRES building_name to match - no fallback to city matching
-  const matchesApartmentComplex = (delivery, apartment) => {
+  // Matches apartment complex with fallback to city/pincode if building_name doesn't match
+  // PRODUCTION: Robust matching using .toLowerCase().includes() for resilient matching
+  const matchesApartmentComplex = useCallback((delivery, apartment) => {
     if (!apartment || !delivery) return false;
     
     const buildingName = (delivery.building_name || '').toLowerCase().trim();
     const apartmentName = (apartment.name || '').toLowerCase().trim();
+    const deliveryCity = (delivery.city || '').toLowerCase().trim();
+    const apartmentCity = (apartment.city || '').toLowerCase().trim();
+    const deliveryPincode = (delivery.pincode || '').trim();
+    const apartmentPincode = (apartment.pincode || '').trim();
     
-    // STRICT: Must have building_name to match
-    if (!buildingName || !apartmentName) return false;
+    // Primary: Try building_name matching first (flexible with .toLowerCase().includes())
+    if (buildingName && apartmentName) {
+      // Exact match (most reliable)
+      if (buildingName === apartmentName) return true;
+      
+      // Flexible matching: Use .toLowerCase().includes() for resilient matching
+      // Building name contains apartment name (e.g., "DLF Westend Heights" contains "DLF")
+      // Works for "DLF", "SNN", "Prestige" etc. - minimum 2 characters for flexibility
+      if (apartmentName.length >= 2 && buildingName.includes(apartmentName)) return true;
+      
+      // Flexible matching: Apartment name contains building name
+      if (buildingName.length >= 2 && apartmentName.includes(buildingName)) return true;
+      
+      // Additional flexible match: Check if key words match (e.g., "DLF" in both)
+      const buildingWords = buildingName.split(/\s+/);
+      const apartmentWords = apartmentName.split(/\s+/);
+      // If any significant word (>= 2 chars) from apartment appears in building name
+      for (const word of apartmentWords) {
+        if (word.length >= 2 && buildingName.includes(word)) return true;
+      }
+      // If any significant word from building appears in apartment name
+      for (const word of buildingWords) {
+        if (word.length >= 2 && apartmentName.includes(word)) return true;
+      }
+    }
     
-    // Exact match (most reliable)
-    if (buildingName === apartmentName) return true;
+    // Fallback 1: If building_name is null or empty, try matching by city
+    if ((!buildingName || buildingName === '') && deliveryCity && apartmentCity) {
+      if (deliveryCity === apartmentCity) {
+        console.log(`📍 OrdersScreen: Matched by city (building_name was null): ${deliveryCity}`);
+        return true;
+      }
+    }
     
-    // Building name contains apartment name (e.g., "DLF Westend Heights" contains "DLF")
-    // But only if apartment name is a significant part (at least 3 characters)
-    if (apartmentName.length >= 3 && buildingName.includes(apartmentName)) return true;
+    // Fallback 2: Match by city if building_name doesn't match (but both exist)
+    if (buildingName && apartmentName && deliveryCity && apartmentCity) {
+      // Only use city match if building_name clearly doesn't match
+      const buildingMatches = buildingName === apartmentName || 
+                             buildingName.includes(apartmentName) || 
+                             apartmentName.includes(buildingName);
+      if (!buildingMatches && deliveryCity === apartmentCity) {
+        console.log(`📍 OrdersScreen: Matched by city (building_name mismatch): ${deliveryCity}`);
+        return true;
+      }
+    }
     
-    // Apartment name contains building name (e.g., "DLF Westend Heights" contains "DLF Westend")
-    // But only if building name is a significant part (at least 3 characters)
-    if (buildingName.length >= 3 && apartmentName.includes(buildingName)) return true;
+    // Fallback 3: Match by pincode if both city and building_name don't match
+    if (deliveryPincode && apartmentPincode && deliveryPincode === apartmentPincode) {
+      // Only use pincode match if building_name and city don't match
+      const buildingMatches = buildingName && apartmentName && 
+                             (buildingName === apartmentName || 
+                              buildingName.includes(apartmentName) || 
+                              apartmentName.includes(buildingName));
+      const cityMatches = deliveryCity && apartmentCity && deliveryCity === apartmentCity;
+      
+      if (!buildingMatches && !cityMatches) {
+        console.log(`📍 OrdersScreen: Matched by pincode: ${deliveryPincode}`);
+        return true;
+      }
+    }
     
     // No match - order doesn't belong to this apartment
     return false;
-  };
+  }, []);
 
   // Helper function to get delivery count for an apartment complex
   const getApartmentDeliveryCount = (apartment) => {
@@ -608,22 +578,43 @@ export default function OrdersScreen() {
     return allDeliveries.filter((delivery) => matchesApartmentComplex(delivery, apartment)).length;
   };
 
-  // Filter deliveries based on completion status
-  let deliveriesToShow = [];
-  if (filter === 'completed') {
-    deliveriesToShow = allDeliveries.filter((d) => completedDeliveries.includes(d.id));
-  } else if (filter === 'pending') {
-    deliveriesToShow = allDeliveries.filter((d) => !completedDeliveries.includes(d.id));
-  } else if (filter === 'total') {
-    deliveriesToShow = allDeliveries.filter((d) => !completedDeliveries.includes(d.id));
-  } else if (filter === 'onTime') {
-    deliveriesToShow = allDeliveries.filter((d) => d.rating != null && completedDeliveries.includes(d.id));
-  }
-
-  // Filter deliveries by selected apartment complex (applies to ALL filters when apartment is selected)
+  // Filter deliveries: FIRST by apartment complex (if selected), THEN by completion status
+  // This prevents empty lists when apartment matching filters out all deliveries
+  let deliveriesToShow = allDeliveries;
+  
+  // Step 1: Filter by apartment complex FIRST (if selected)
   if (selectedApartment) {
     deliveriesToShow = deliveriesToShow.filter((delivery) => {
       return matchesApartmentComplex(delivery, selectedApartment);
+    });
+  }
+  
+  // Step 2: THEN filter by completion status (applied AFTER apartment matching)
+  // PRODUCTION: Use 'status' column for all order filtering to match Main Schema
+  // Schema.sql: status is 'pending' or 'delivered' (lowercase)
+  if (filter === 'completed') {
+    deliveriesToShow = deliveriesToShow.filter((d) => {
+      const isCompleted = completedDeliveries.includes(d.id) || completedDeliveries.includes(d.order_id);
+      // Use status (not delivery_status) to match SQL schema
+      const statusMatch = d.status && d.status.toLowerCase() === 'delivered';
+      return isCompleted || statusMatch;
+    });
+  } else if (filter === 'pending') {
+    deliveriesToShow = deliveriesToShow.filter((d) => {
+      const isNotCompleted = !completedDeliveries.includes(d.id) && !completedDeliveries.includes(d.order_id);
+      // Use status (not delivery_status) to match SQL schema
+      const statusPending = d.status && d.status.toLowerCase() === 'pending';
+      return isNotCompleted || statusPending;
+    });
+  } else if (filter === 'total') {
+    // Show all deliveries (no status filter for 'total')
+    // deliveriesToShow already filtered by apartment if selected
+  } else if (filter === 'onTime') {
+    deliveriesToShow = deliveriesToShow.filter((d) => {
+      const isCompleted = completedDeliveries.includes(d.id) || completedDeliveries.includes(d.order_id);
+      // Use status (not delivery_status) to match SQL schema
+      const statusMatch = d.status && d.status.toLowerCase() === 'delivered';
+      return (isCompleted || statusMatch) && d.rating != null;
     });
   }
 
@@ -761,18 +752,14 @@ export default function OrdersScreen() {
                   setShowDoneModal(true);
                 } else {
                   // Show regular alert for UPI payments
-                  Alert.alert(
-                    'Success!',
-                    'OTP verified! Geotagged photo captured! Payment confirmed. Delivery marked as completed!',
-                    [
-                      {
-                        text: 'OK',
-                        onPress: () => {
-                          // Stay on the same screen - UI will update automatically via state
-                        },
-                      },
-                    ],
-                  );
+                  // Show custom alert with green OK button
+                  setCustomAlertTitle('Success!');
+                  setCustomAlertMessage('OTP verified! Geotagged photo captured! Payment confirmed. Delivery marked as completed!');
+                  setCustomAlertOnPress(() => {
+                    setShowCustomAlert(false);
+                    // Stay on the same screen - UI will update automatically via state
+                  });
+                  setShowCustomAlert(true);
                 }
               } catch (alertError) {
                 console.error('Error showing success alert:', alertError);
@@ -871,21 +858,149 @@ export default function OrdersScreen() {
   const handleSlideToConfirmPayment = async () => {
     if (!selectedPaymentMethod || !pendingOrderId) return;
 
+    // #region agent log
+    fetch('http://127.0.0.1:7242/ingest/eeefce4b-ab2c-454c-9d53-03a29d98d048',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'OrdersScreen.js:871',message:'handleSlideToConfirmPayment called',data:{selectedPaymentMethod,pendingOrderId},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'D'})}).catch(()=>{});
+    // #endregion
+
     try {
-      // Update order status to DELIVERED with payment information
-      // Note: updateDeliveryStatus signature is (orderId, status, additionalData)
-      const updateResult = await updateDeliveryStatus(
-        pendingOrderId,
-        'delivered',
-        {
-          payment_status: 'PAID',
-          payment_method: selectedPaymentMethod.toUpperCase(),
+      // If UPI is selected, initiate Razorpay payment first
+      if (selectedPaymentMethod.toLowerCase() === 'upi') {
+        // Find the order details to get amount and customer info
+        const currentOrder = allDeliveries.find(d => d.order_id === pendingOrderId || d.id === pendingOrderId);
+        
+        if (!currentOrder) {
+          Alert.alert('Error', 'Order not found. Please try again.');
+          return;
+        }
+
+        // Get order amount (default to 100 if not available)
+        const orderAmount = currentOrder.total_amount || currentOrder.amount || 100;
+        const customerName = currentOrder.customer || currentOrder.customer_name || 'Customer';
+        const customerPhone = currentOrder.contact_phone || currentOrder.recipient_phone || '';
+        const customerEmail = currentOrder.customer_email || '';
+
+        // Initiate Razorpay payment
+        const paymentResult = await initiateRazorpayPayment({
+          orderId: pendingOrderId,
+          amount: orderAmount,
+          customerName: customerName,
+          customerEmail: customerEmail,
+          customerPhone: customerPhone,
+          description: `Payment for Order ${currentOrder.order_number || pendingOrderId}`,
+        });
+
+        // Check payment result
+        if (!paymentResult.success) {
+          if (paymentResult.cancelled) {
+            // User cancelled payment - just close modal
+            setShowPaymentModal(false);
+            setSelectedPaymentMethod(null);
+            setPendingOrderId(null);
+            return;
+          } else {
+            // Payment failed
+            Alert.alert('Payment Failed', paymentResult.error || 'Payment could not be processed. Please try again.');
+            return;
+          }
+        }
+
+        // Payment successful - proceed with order update
+        // Helper function to ensure payment values match DB CHECK constraints
+        const normalizePaymentMethod = (method) => {
+          const normalized = (method || '').toLowerCase().trim();
+          const paymentMethodMap = {
+            'cash': 'cash-on-delivery', // DB constraint: 'cash-on-delivery'
+            'upi': 'upi', // DB constraint: 'upi'
+          };
+          return paymentMethodMap[normalized] || normalized;
+        };
+        
+        const dbPaymentMethod = normalizePaymentMethod(selectedPaymentMethod);
+        const dbPaymentStatus = 'paid'; // DB constraint: lowercase 'paid' (not 'PAID')
+        
+        const additionalData = {
+          payment_status: dbPaymentStatus, // ALWAYS lowercase 'paid' to match DB CHECK constraint
+          payment_method: dbPaymentMethod, // ALWAYS matches DB CHECK constraint ('cash-on-delivery' or 'upi')
+          razorpay_payment_id: paymentResult.paymentId,
+          razorpay_order_id: paymentResult.orderId,
+          razorpay_signature: paymentResult.signature,
           notes: JSON.stringify({
             payment_method: selectedPaymentMethod.toUpperCase(),
             payment_status: 'PAID',
             paid_at: new Date().toISOString(),
+            razorpay_payment_id: paymentResult.paymentId,
+            razorpay_order_id: paymentResult.orderId,
           }),
+        };
+
+        const updateResult = await updateDeliveryStatus(
+          pendingOrderId,
+          'delivered',
+          additionalData
+        );
+
+        if (updateResult) {
+          // Close payment modal
+          setShowPaymentModal(false);
+          setSelectedPaymentMethod(null);
+          
+          // Show success message
+          setCustomAlertTitle('Payment Confirmed');
+          setCustomAlertMessage(`Payment received via UPI. Order marked as DELIVERED.`);
+          setCustomAlertOnPress(() => {
+            setShowCustomAlert(false);
+            // Generate OTP and show OTP verification modal
+            const otp = generateOtp();
+            if (otp && otp.length === 6) {
+              setGeneratedOtp(otp);
+              setOtpInput('');
+              setOtpVerified(false);
+              setShowOtpModal(true);
+            }
+          });
+          setShowCustomAlert(true);
+        } else {
+          Alert.alert('Error', 'Payment successful but failed to update order status. Please contact support.');
         }
+        return;
+      }
+
+      // For Cash payments, proceed directly without Razorpay
+      // Helper function to ensure payment values match DB CHECK constraints
+      const normalizePaymentMethod = (method) => {
+        const normalized = (method || '').toLowerCase().trim();
+        const paymentMethodMap = {
+          'cash': 'cash-on-delivery', // DB constraint: 'cash-on-delivery'
+          'upi': 'upi', // DB constraint: 'upi'
+        };
+        return paymentMethodMap[normalized] || normalized;
+      };
+      
+      const dbPaymentMethod = normalizePaymentMethod(selectedPaymentMethod);
+      const dbPaymentStatus = 'paid'; // DB constraint: lowercase 'paid' (not 'PAID')
+      
+      const additionalData = {
+        payment_status: dbPaymentStatus, // ALWAYS lowercase 'paid' to match DB CHECK constraint
+        payment_method: dbPaymentMethod, // ALWAYS matches DB CHECK constraint ('cash-on-delivery' or 'upi')
+        notes: JSON.stringify({
+          payment_method: selectedPaymentMethod.toUpperCase(), // Keep uppercase in notes for display
+          payment_status: 'PAID', // Keep uppercase in notes for display
+          paid_at: new Date().toISOString(),
+        }),
+      };
+
+      // #region agent log
+      fetch('http://127.0.0.1:7242/ingest/eeefce4b-ab2c-454c-9d53-03a29d98d048',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'OrdersScreen.js:895',message:'Payment method mapping applied',data:{selectedPaymentMethod,dbPaymentMethod,payment_status:'paid',mappingApplied:paymentMethodMap[selectedPaymentMethod.toLowerCase()] !== undefined},timestamp:Date.now(),sessionId:'debug-session',runId:'run2',hypothesisId:'F'})}).catch(()=>{});
+      // #endregion
+
+      // #region agent log
+      fetch('http://127.0.0.1:7242/ingest/eeefce4b-ab2c-454c-9d53-03a29d98d048',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'OrdersScreen.js:900',message:'Calling updateDeliveryStatus',data:{pendingOrderId,status:'delivered',additionalData,payment_method:additionalData.payment_method,payment_status:additionalData.payment_status},timestamp:Date.now(),sessionId:'debug-session',runId:'run2',hypothesisId:'F'})}).catch(()=>{});
+      // #endregion
+
+      const updateResult = await updateDeliveryStatus(
+        pendingOrderId,
+        'delivered',
+        additionalData
       );
 
       if (updateResult) {
@@ -894,30 +1009,29 @@ export default function OrdersScreen() {
         setSelectedPaymentMethod(null);
         
         // Show success message
-        Alert.alert(
-          'Payment Confirmed',
-          `Payment received via ${selectedPaymentMethod === 'cash' ? 'Cash' : 'UPI'}. Order marked as DELIVERED.`,
-          [
-            {
-              text: 'OK',
-              onPress: () => {
-                // Generate OTP and show OTP verification modal
-                const otp = generateOtp();
-                if (otp && otp.length === 6) {
-                  setGeneratedOtp(otp);
-                  setOtpInput('');
-                  setOtpVerified(false);
-                  setShowOtpModal(true);
-                }
-              },
-            },
-          ]
-        );
+        // Show custom alert with green OK button
+        setCustomAlertTitle('Payment Confirmed');
+        setCustomAlertMessage(`Payment received via ${selectedPaymentMethod === 'cash' ? 'Cash' : 'UPI'}. Order marked as DELIVERED.`);
+        setCustomAlertOnPress(() => {
+          setShowCustomAlert(false);
+          // Generate OTP and show OTP verification modal
+          const otp = generateOtp();
+          if (otp && otp.length === 6) {
+            setGeneratedOtp(otp);
+            setOtpInput('');
+            setOtpVerified(false);
+            setShowOtpModal(true);
+          }
+        });
+        setShowCustomAlert(true);
       } else {
         Alert.alert('Error', 'Failed to update order status. Please try again.');
       }
     } catch (error) {
       console.error('Error confirming payment:', error);
+      // #region agent log
+      fetch('http://127.0.0.1:7242/ingest/eeefce4b-ab2c-454c-9d53-03a29d98d048',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'OrdersScreen.js:918',message:'Error caught in handleSlideToConfirmPayment',data:{error:{code:error?.code,message:error?.message,details:error?.details},selectedPaymentMethod,pendingOrderId},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'E'})}).catch(()=>{});
+      // #endregion
       Alert.alert('Error', 'An error occurred while confirming payment.');
     }
   };
@@ -984,7 +1098,11 @@ export default function OrdersScreen() {
     // Handle both old format (string URI) and new format (object with location)
     const photoUri = typeof photoData === 'string' ? photoData : photoData?.uri;
     const locationData = typeof photoData === 'object' && photoData ? photoData : null;
-    const isCompleted = completedDeliveries.includes(item.id);
+    // PRODUCTION: Check both local completedDeliveries array AND DB status
+    // Map DB status 'delivered' to 'Completed' in UI
+    const isCompleted = completedDeliveries.includes(item.id) || 
+                        completedDeliveries.includes(item.order_id) ||
+                        (item.status && item.status.toLowerCase() === 'delivered');
     const isMissed = missedDeliveries.includes(item.id);
     // Check if this is the first uncompleted delivery in the original sequence
     const orderIndexInAll = allDeliveries.findIndex((d) => d.id === item.id);
@@ -1248,8 +1366,31 @@ export default function OrdersScreen() {
         </View>
         )}
 
+        {/* Show All Towers Button - Display when selectedTower matching fails but deliveries exist */}
+        {selectedTower && getFloorsForTower(deliveriesToShow, selectedTower).length === 0 && deliveriesToShow.length > 0 && (
+          <View style={styles.section}>
+            <View style={styles.instructionBox}>
+              <Text style={styles.instructionText}>
+                ⚠️ No deliveries found for Tower {selectedTower}. Showing all available deliveries.
+              </Text>
+              <TouchableOpacity
+                style={[styles.towerButton, { marginTop: 12, backgroundColor: '#1DB954' }]}
+                onPress={() => {
+                  setSelectedTower(null);
+                  setSelectedFloor(null);
+                }}
+                activeOpacity={0.7}
+              >
+                <Text style={[styles.towerButtonText, { color: '#FFFFFF', fontWeight: 'bold' }]}>
+                  Show All Towers
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
+
         {/* Floor Selection - Show only when tower is selected (and apartment if apartments exist) */}
-        {((apartmentComplexes.length === 0 || selectedApartment) && selectedTower) && (
+        {((apartmentComplexes.length === 0 || selectedApartment) && selectedTower && getFloorsForTower(deliveriesToShow, selectedTower).length > 0) && (
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Select Floor (Tower {selectedTower})</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.horizontalScroll}>
@@ -1292,7 +1433,11 @@ export default function OrdersScreen() {
               Flats on Floor {selectedFloor} - Tower {selectedTower}
             </Text>
             {getFlatsForFloor(deliveriesToShow, selectedTower, selectedFloor).map((delivery) => {
-              const isCompleted = completedDeliveries.includes(delivery.id);
+              // PRODUCTION: Check both local completedDeliveries array AND DB status
+              // Map DB status 'delivered' to 'Completed' in UI
+              const isCompleted = completedDeliveries.includes(delivery.id) || 
+                                  completedDeliveries.includes(delivery.order_id) ||
+                                  (delivery.status && delivery.status.toLowerCase() === 'delivered');
               const photoData = proofPhotos[delivery.id];
               const photoUri = typeof photoData === 'string' ? photoData : photoData?.uri;
               const locationData = typeof photoData === 'object' && photoData ? photoData : null;
@@ -1335,7 +1480,7 @@ export default function OrdersScreen() {
                       <Text style={styles.orderId}>Order: {delivery.order_number || delivery.id}</Text>
                       <View style={[styles.statusBadge, isCompleted && styles.statusBadgeCompleted]}>
                         <Text style={[styles.statusText, isCompleted && styles.statusTextCompleted]}>
-                          {isCompleted ? '✓ Delivered' : '⏳ Pending'}
+                          {isCompleted ? '✓ Completed' : '⏳ Pending'}
                         </Text>
                       </View>
                     </View>
@@ -1473,35 +1618,80 @@ export default function OrdersScreen() {
     );
   };
 
+  // Show error alert with retry button
+  const showDatabaseError = () => {
+    if (!databaseError) return null;
+    
+    return (
+      <View style={styles.errorContainer}>
+        <Text style={styles.errorTitle}>Database Connection Error</Text>
+        <Text style={styles.errorMessage}>
+          {databaseError.type === 'empty' 
+            ? 'No deliveries found in the database.' 
+            : databaseError.message || 'Failed to load data from database.'}
+        </Text>
+        {databaseError.rawError && (
+          <Text style={styles.errorRawText}>
+            {databaseError.rawError}
+          </Text>
+        )}
+        <TouchableOpacity
+          style={styles.retryButton}
+          onPress={() => {
+            setDatabaseError(null);
+            loadDeliveriesFromSupabase(false);
+          }}
+          activeOpacity={0.7}
+        >
+          <Text style={styles.retryButtonText}>Retry</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  };
+
   return (
     <View style={styles.container}>
-      <Text style={styles.title}>{title}</Text>
-      {isLoadingDeliveries && (
-        <View style={styles.loadingContainer}>
-          <ActivityIndicator size="small" color="#F97316" />
-          <Text style={styles.loadingText}>Loading deliveries from Supabase...</Text>
-        </View>
-      )}
-      {!isLoadingDeliveries && useSupabaseData && (
-        <Text style={styles.dataSourceText}>📡 Connected to Supabase</Text>
-      )}
-      {!isLoadingDeliveries && !useSupabaseData && (
-        <Text style={styles.dataSourceText}>📱 Using demo data</Text>
-      )}
-      
-      {/* Display selected apartment if passed from dashboard */}
-      {selectedApartment && (
-        <View style={styles.selectedApartmentInfo}>
-          <Text style={styles.selectedApartmentLabel}>Selected Apartment:</Text>
-          <Text style={styles.selectedApartmentName}>{selectedApartment.name}</Text>
-          {selectedApartment.city && (
-            <Text style={styles.selectedApartmentCity}>{selectedApartment.city}</Text>
-          )}
-        </View>
-      )}
+      <ScrollView
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefreshing}
+            onRefresh={onRefresh}
+            tintColor="#3B82F6"
+            colors={['#3B82F6']}
+          />
+        }
+        showsVerticalScrollIndicator={false}
+      >
+        <Text style={styles.title}>{title}</Text>
+        {isLoadingDeliveries && (
+          <View style={styles.loadingContainer}>
+            <ActivityIndicator size="small" color="#F97316" />
+            <Text style={styles.loadingText}>Loading deliveries from Supabase...</Text>
+          </View>
+        )}
+        {!isLoadingDeliveries && useSupabaseData && (
+          <Text style={styles.dataSourceText}>📡 Connected to Supabase</Text>
+        )}
+        {!isLoadingDeliveries && !useSupabaseData && databaseError && (
+          <Text style={styles.dataSourceText}>⚠️ Database connection issue</Text>
+        )}
+        
+        {/* Database Error Alert */}
+        {showDatabaseError()}
+        
+        {/* Display selected apartment if passed from dashboard */}
+        {selectedApartment && (
+          <View style={styles.selectedApartmentInfo}>
+            <Text style={styles.selectedApartmentLabel}>Selected Apartment:</Text>
+            <Text style={styles.selectedApartmentName}>{selectedApartment.name}</Text>
+            {selectedApartment.city && (
+              <Text style={styles.selectedApartmentCity}>{selectedApartment.city}</Text>
+            )}
+          </View>
+        )}
 
-      {/* Automatically calculate and display apartment-specific stats */}
-      {(() => {
+        {/* Automatically calculate and display apartment-specific stats */}
+        {(() => {
         // Calculate apartment-specific counts if apartment is selected
         let apartmentDeliveries = allDeliveries;
         if (selectedApartment) {
@@ -1607,30 +1797,95 @@ export default function OrdersScreen() {
         
         return null;
       })()}
-      <Text style={styles.bodyText}>{description}</Text>
+        <Text style={styles.bodyText}>{description}</Text>
 
-      {filter === 'total' ? (
-        renderTowerFloorFlatSelection()
-      ) : (
-        <FlatList
-          data={deliveriesToShow}
-          keyExtractor={(item) => item.id}
-          renderItem={({ item, index }) => renderItem({ item, index })}
-          contentContainerStyle={styles.listContent}
-          ListEmptyComponent={
-            <View style={styles.emptyContainer}>
-              <Text style={styles.emptyText}>
-                {filter === 'completed'
-                  ? 'No completed deliveries yet.'
-                  : filter === 'pending'
-                    ? 'All deliveries are completed!'
-                    : 'No deliveries found.'}
+        {/* Apartment Complex Selection - Show in Total Deliveries section, just before tower selection */}
+        {filter === 'total' && apartmentComplexes.length > 0 && (
+          <View style={styles.apartmentSection}>
+            <Text style={styles.apartmentSectionTitle}>Select Apartment Complex</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.apartmentScroll}>
+            {/* Clear Selection / All button */}
+            <TouchableOpacity
+              style={[
+                styles.apartmentCard,
+                !selectedApartment && styles.apartmentCardSelected,
+              ]}
+              onPress={() => {
+                setSelectedApartment(null);
+                setSelectedTower(null); // Reset tower when clearing apartment
+                setSelectedFloor(null); // Reset floor when clearing apartment
+              }}
+              activeOpacity={0.7}
+            >
+              <Text style={[styles.apartmentName, !selectedApartment && styles.apartmentNameSelected]}>
+                All
               </Text>
-            </View>
-          }
-        />
-      )}
+              <Text style={[styles.apartmentCity, !selectedApartment && styles.apartmentCitySelected]}>
+                Show All
+              </Text>
+            </TouchableOpacity>
+            {apartmentComplexes.map((apartment) => {
+              const isSelected = selectedApartment?.complex_id === apartment.complex_id;
+              return (
+                <TouchableOpacity
+                  key={apartment.complex_id}
+                  style={[
+                    styles.apartmentCard,
+                    isSelected && styles.apartmentCardSelected,
+                  ]}
+                  onPress={() => {
+                    setSelectedApartment(apartment);
+                    setSelectedTower(null); // Reset tower when selecting new apartment
+                    setSelectedFloor(null); // Reset floor when selecting new apartment
+                  }}
+                  activeOpacity={0.7}
+                >
+                  <Text style={[styles.apartmentName, isSelected && styles.apartmentNameSelected]}>
+                    {apartment.name}
+                  </Text>
+                  {apartment.city && (
+                    <Text style={[styles.apartmentCity, isSelected && styles.apartmentCitySelected]}>
+                      {apartment.city}
+                    </Text>
+                  )}
+                </TouchableOpacity>
+              );
+            })}
+            </ScrollView>
+          </View>
+        )}
 
+        {filter === 'total' ? (
+          renderTowerFloorFlatSelection()
+        ) : (
+          <FlatList
+            data={deliveriesToShow}
+            keyExtractor={(item) => item.id}
+            renderItem={({ item, index }) => renderItem({ item, index })}
+            contentContainerStyle={styles.listContent}
+            refreshControl={
+              <RefreshControl
+                refreshing={isRefreshing}
+                onRefresh={onRefresh}
+                tintColor="#3B82F6"
+                colors={['#3B82F6']}
+              />
+            }
+            ListEmptyComponent={
+              <View style={styles.emptyContainer}>
+                <Text style={styles.emptyText}>
+                  {filter === 'completed'
+                    ? 'No completed deliveries yet.'
+                    : filter === 'pending'
+                      ? 'All deliveries are completed!'
+                      : 'No deliveries found.'}
+                </Text>
+              </View>
+            }
+          />
+        )}
+      </ScrollView>
+      
       {/* Custom Confirmation Modal */}
       <Modal
         visible={showConfirmModal}
@@ -1726,21 +1981,31 @@ export default function OrdersScreen() {
               </TouchableOpacity>
             </View>
 
-            {/* SlideToConfirm Component for Payment Confirmation */}
+            {/* Payment Confirmation Buttons */}
             {selectedPaymentMethod && (
-              <View style={{ marginTop: 20 }} pointerEvents="auto">
-                <SlideToConfirm
-                  onConfirm={handleSlideToConfirmPayment}
-                  onCancel={() => {
+              <View style={styles.paymentButtonsContainer} pointerEvents="auto">
+                <TouchableOpacity
+                  style={styles.paymentCancelButton}
+                  onPress={() => {
                     setShowPaymentModal(false);
                     setSelectedPaymentMethod(null);
                     setPendingOrderId(null);
                   }}
+                  activeOpacity={0.8}
+                >
+                  <Text style={styles.paymentButtonText}>Cancel</Text>
+                </TouchableOpacity>
+                
+                <TouchableOpacity
+                  style={styles.paymentConfirmButton}
+                  onPress={handleSlideToConfirmPayment}
+                  activeOpacity={0.8}
                   disabled={!selectedPaymentMethod || !pendingOrderId}
-                  label={selectedPaymentMethod === 'cash' ? '💵 CASH' : '📱 UPI'}
-                  confirmText="Confirm Payment →"
-                  cancelText="← Cancel"
-                />
+                >
+                  <Text style={styles.paymentButtonText}>
+                    Yes,{'\n'}Completed
+                  </Text>
+                </TouchableOpacity>
               </View>
             )}
             {/* #region agent log */}
@@ -1772,7 +2037,7 @@ export default function OrdersScreen() {
           <View style={styles.modalContent}>
             <Text style={styles.modalTitle}>Verify OTP</Text>
             <Text style={styles.modalMessage}>
-              Payment received via {selectedPaymentMethod === 'cash' ? 'Cash 💵' : 'UPI 📱'}. Please enter the 6-digit OTP received by the customer to confirm delivery.
+              Please enter the 6-digit OTP which is received on the customer app to the delivery.
             </Text>
             
             {/* Demo OTP Display (for testing - remove in production) */}
@@ -1977,6 +2242,40 @@ export default function OrdersScreen() {
                 <Text style={styles.sliderLabelLeft}>← Not Done</Text>
                 <Text style={styles.sliderLabelRight}>Done →</Text>
               </View>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Custom Alert Modal with Green OK Button */}
+      <Modal
+        visible={showCustomAlert}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => {
+          setShowCustomAlert(false);
+          if (customAlertOnPress) {
+            customAlertOnPress();
+          }
+        }}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <Text style={styles.modalTitle}>{customAlertTitle}</Text>
+            <Text style={styles.modalMessage}>{customAlertMessage}</Text>
+            <View style={styles.modalButtonContainer}>
+              <TouchableOpacity
+                style={[styles.modalButton, styles.modalButtonConfirm, { width: '100%' }]}
+                onPress={() => {
+                  setShowCustomAlert(false);
+                  if (customAlertOnPress) {
+                    customAlertOnPress();
+                  }
+                }}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.modalButtonTextConfirm}>OK</Text>
+              </TouchableOpacity>
             </View>
           </View>
         </View>
@@ -2442,6 +2741,51 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     opacity: 0.9,
   },
+  // Apartment Complex Selection Styles (matching DashboardScreen)
+  apartmentSection: {
+    marginBottom: 20,
+    marginTop: 12,
+  },
+  apartmentSectionTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#111827',
+    marginBottom: 12,
+  },
+  apartmentScroll: {
+    marginHorizontal: -4,
+  },
+  apartmentCard: {
+    backgroundColor: '#EFF6FF', // Light blue background (Spotify-inspired)
+    borderRadius: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    marginHorizontal: 4,
+    borderWidth: 2,
+    borderColor: '#93C5FD', // Light blue border (Spotify-inspired)
+    minWidth: 140,
+  },
+  apartmentCardSelected: {
+    backgroundColor: '#3B82F6', // Solid blue when selected (Spotify-inspired)
+    borderColor: '#3B82F6',
+  },
+  apartmentName: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#1F2937',
+    marginBottom: 4,
+  },
+  apartmentNameSelected: {
+    color: '#FFFFFF', // White text when selected (Spotify-inspired)
+  },
+  apartmentCity: {
+    fontSize: 12,
+    color: '#6B7280',
+  },
+  apartmentCitySelected: {
+    color: '#FFFFFF', // White text when selected (Spotify-inspired)
+    opacity: 0.9,
+  },
   emptyApartmentBox: {
     padding: 16,
     borderRadius: 12,
@@ -2733,6 +3077,38 @@ const styles = StyleSheet.create({
     marginTop: 8,
     paddingHorizontal: 8,
   },
+  paymentButtonsContainer: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: 24,
+    gap: 16,
+  },
+  paymentCancelButton: {
+    flex: 1,
+    backgroundColor: '#DC2626',
+    borderRadius: 12,
+    paddingVertical: 16,
+    paddingHorizontal: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 60,
+  },
+  paymentConfirmButton: {
+    flex: 1,
+    backgroundColor: '#16A34A',
+    borderRadius: 12,
+    paddingVertical: 16,
+    paddingHorizontal: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 60,
+  },
+  paymentButtonText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
   sliderLabelLeft: {
     fontSize: 12,
     color: '#DC2626',
@@ -2742,6 +3118,51 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#16A34A',
     fontWeight: '600',
+  },
+  // Error State Styles
+  errorContainer: {
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FCA5A5',
+    borderRadius: 12,
+    padding: 16,
+    marginVertical: 16,
+    alignItems: 'center',
+  },
+  errorTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#DC2626',
+    marginBottom: 8,
+  },
+  errorMessage: {
+    fontSize: 14,
+    color: '#991B1B',
+    textAlign: 'center',
+    marginBottom: 12,
+  },
+  errorRawText: {
+    fontSize: 10,
+    color: '#7F1D1D',
+    fontFamily: 'monospace',
+    marginTop: 8,
+    marginBottom: 12,
+    padding: 8,
+    backgroundColor: '#FEE2E2',
+    borderRadius: 4,
+    maxHeight: 200,
+  },
+  retryButton: {
+    backgroundColor: '#3B82F6',
+    paddingVertical: 10,
+    paddingHorizontal: 24,
+    borderRadius: 8,
+    marginTop: 8,
+  },
+  retryButtonText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
   },
 });
 
