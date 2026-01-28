@@ -53,17 +53,17 @@ CREATE TABLE public.addresses (
 );
 CREATE TABLE public.apartment_complexes (
   complex_id uuid NOT NULL DEFAULT gen_random_uuid(),
-  name character varying NOT NULL,
+  name text NOT NULL UNIQUE,
+  city text NOT NULL,
+  pincode text NOT NULL,
   address text NOT NULL,
-  city character varying NOT NULL,
-  state character varying NOT NULL,
-  pincode character varying NOT NULL,
+  is_active boolean DEFAULT true,
+  state text NOT NULL,
   landmark character varying,
   blocks_count integer,
   towers_count integer,
   floors_count integer,
   apartment_types text,
-  is_active boolean DEFAULT true,
   created_at timestamp with time zone DEFAULT now(),
   updated_at timestamp with time zone DEFAULT now(),
   CONSTRAINT apartment_complexes_pkey PRIMARY KEY (complex_id)
@@ -111,6 +111,8 @@ CREATE TABLE public.categories (
   updated_at timestamp without time zone DEFAULT now(),
   manual_rank integer,
   home_display_limit integer,
+  home_visible boolean NOT NULL DEFAULT true,
+  home_section_title character varying,
   CONSTRAINT categories_pkey PRIMARY KEY (category_id),
   CONSTRAINT categories_parent_category_id_fkey FOREIGN KEY (parent_category_id) REFERENCES public.categories(category_id)
 );
@@ -152,6 +154,59 @@ CREATE TABLE public.combos (
   updated_at timestamp without time zone DEFAULT now(),
   CONSTRAINT combos_pkey PRIMARY KEY (combo_id),
   CONSTRAINT combos_primary_product_id_fkey FOREIGN KEY (primary_product_id) REFERENCES public.products(product_id)
+);
+CREATE TABLE public.crm_audit_logs (
+  log_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  admin_id uuid,
+  action_type text NOT NULL,
+  entity_type text NOT NULL,
+  entity_id uuid NOT NULL,
+  old_value jsonb,
+  new_value jsonb,
+  created_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT crm_audit_logs_pkey PRIMARY KEY (log_id),
+  CONSTRAINT crm_audit_logs_admin_id_fkey FOREIGN KEY (admin_id) REFERENCES public.users(user_id)
+);
+CREATE TABLE public.crm_replenishment_data (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL,
+  product_id uuid NOT NULL,
+  avg_purchase_interval_days integer DEFAULT 7,
+  predicted_next_need_date date,
+  last_order_id uuid,
+  updated_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT crm_replenishment_data_pkey PRIMARY KEY (id),
+  CONSTRAINT crm_replenishment_data_last_order_id_fkey FOREIGN KEY (last_order_id) REFERENCES public.orders(order_id),
+  CONSTRAINT crm_replenishment_data_product_id_fkey FOREIGN KEY (product_id) REFERENCES public.products(product_id),
+  CONSTRAINT crm_replenishment_data_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(user_id)
+);
+CREATE TABLE public.crm_sessions (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL,
+  token text NOT NULL UNIQUE,
+  expires_at timestamp with time zone NOT NULL,
+  created_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT crm_sessions_pkey PRIMARY KEY (id),
+  CONSTRAINT crm_sessions_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(user_id)
+);
+CREATE TABLE public.crm_tickets (
+  ticket_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL,
+  order_id uuid,
+  assigned_admin_id uuid,
+  category character varying CHECK (category::text = ANY (ARRAY['quality'::character varying::text, 'delivery'::character varying::text, 'billing'::character varying::text, 'inventory'::character varying::text, 'technical'::character varying::text])),
+  priority character varying DEFAULT 'medium'::character varying CHECK (priority::text = ANY (ARRAY['low'::character varying::text, 'medium'::character varying::text, 'high'::character varying::text, 'critical'::character varying::text])),
+  status character varying DEFAULT 'open'::character varying CHECK (status::text = ANY (ARRAY['open'::character varying::text, 'in_progress'::character varying::text, 'resolved'::character varying::text, 'closed'::character varying::text])),
+  subject text NOT NULL,
+  internal_notes text,
+  inventory_batch_number character varying,
+  created_at timestamp with time zone DEFAULT now(),
+  updated_at timestamp with time zone DEFAULT now(),
+  resolved_at timestamp with time zone,
+  CONSTRAINT crm_tickets_pkey PRIMARY KEY (ticket_id),
+  CONSTRAINT crm_tickets_assigned_admin_id_fkey FOREIGN KEY (assigned_admin_id) REFERENCES public.users(user_id),
+  CONSTRAINT crm_tickets_order_id_fkey FOREIGN KEY (order_id) REFERENCES public.orders(order_id),
+  CONSTRAINT crm_tickets_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(user_id)
 );
 CREATE TABLE public.delivery_batches (
   batch_id uuid NOT NULL DEFAULT gen_random_uuid(),
@@ -313,6 +368,50 @@ CREATE TABLE public.favorites (
   CONSTRAINT favorites_product_id_fkey FOREIGN KEY (product_id) REFERENCES public.products(product_id),
   CONSTRAINT favorites_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(user_id)
 );
+CREATE TABLE public.home_layout_audit (
+  audit_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  layout_id uuid NOT NULL,
+  changed_by uuid,
+  old_config jsonb,
+  new_config jsonb,
+  created_at timestamp without time zone DEFAULT now(),
+  CONSTRAINT home_layout_audit_pkey PRIMARY KEY (audit_id),
+  CONSTRAINT home_layout_audit_changed_by_fkey FOREIGN KEY (changed_by) REFERENCES public.users(user_id),
+  CONSTRAINT home_layout_audit_layout_id_fkey FOREIGN KEY (layout_id) REFERENCES public.home_layouts(layout_id)
+);
+CREATE TABLE public.home_layouts (
+  layout_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  name character varying NOT NULL,
+  platform character varying NOT NULL CHECK (platform::text = ANY (ARRAY['web'::character varying::text, 'app'::character varying::text, 'all'::character varying::text])),
+  config jsonb NOT NULL,
+  is_active boolean NOT NULL DEFAULT true,
+  version integer NOT NULL DEFAULT 1,
+  created_by uuid,
+  updated_by uuid,
+  created_at timestamp without time zone DEFAULT now(),
+  updated_at timestamp without time zone DEFAULT now(),
+  CONSTRAINT home_layouts_pkey PRIMARY KEY (layout_id),
+  CONSTRAINT home_layouts_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(user_id),
+  CONSTRAINT home_layouts_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.users(user_id)
+);
+CREATE TABLE public.home_sections (
+  section_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  layout_id uuid NOT NULL,
+  title character varying NOT NULL,
+  section_type character varying NOT NULL CHECK (section_type::text = ANY (ARRAY['category'::text, 'dynamic'::text, 'filtered'::text, 'best_sellers'::text, 'top_rated'::text, 'discounted'::text, 'new_arrivals'::text])),
+  display_limit integer DEFAULT 8,
+  display_order integer NOT NULL,
+  is_visible boolean DEFAULT true,
+  scheduled_start timestamp without time zone,
+  scheduled_end timestamp without time zone,
+  category_id uuid,
+  filter_config jsonb,
+  created_at timestamp without time zone DEFAULT now(),
+  updated_at timestamp without time zone DEFAULT now(),
+  CONSTRAINT home_sections_pkey PRIMARY KEY (section_id),
+  CONSTRAINT home_sections_category_id_fkey FOREIGN KEY (category_id) REFERENCES public.categories(category_id),
+  CONSTRAINT home_sections_layout_id_fkey FOREIGN KEY (layout_id) REFERENCES public.home_layouts(layout_id)
+);
 CREATE TABLE public.inventory (
   inventory_id uuid NOT NULL DEFAULT gen_random_uuid(),
   product_id uuid NOT NULL UNIQUE,
@@ -341,6 +440,8 @@ CREATE TABLE public.inventory (
   expiry_alert_sent boolean DEFAULT false,
   created_at timestamp without time zone DEFAULT now(),
   updated_at timestamp without time zone DEFAULT now(),
+  quality_score integer CHECK (quality_score >= 1 AND quality_score <= 10),
+  last_inspected_at timestamp with time zone,
   CONSTRAINT inventory_pkey PRIMARY KEY (inventory_id),
   CONSTRAINT inventory_product_id_fkey FOREIGN KEY (product_id) REFERENCES public.products(product_id)
 );
@@ -859,5 +960,9 @@ CREATE TABLE public.users (
   created_at timestamp without time zone DEFAULT now(),
   updated_at timestamp without time zone DEFAULT now(),
   supabase_id uuid UNIQUE,
+  crm_segment character varying DEFAULT 'New User'::character varying,
+  internal_crm_notes text,
+  customer_lifetime_value numeric DEFAULT 0,
+  risk_score integer DEFAULT 0,
   CONSTRAINT users_pkey PRIMARY KEY (user_id)
 );

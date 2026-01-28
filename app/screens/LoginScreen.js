@@ -1,13 +1,14 @@
-import React, { useState } from 'react';
 import { useNavigation } from '@react-navigation/native';
+import React, { useState } from 'react';
 import {
+  ImageBackground,
   SafeAreaView,
-  View,
+  StatusBar,
+  StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
-  StyleSheet,
-  StatusBar,
+  View
 } from 'react-native';
 
 export default function LoginScreen() {
@@ -67,75 +68,80 @@ export default function LoginScreen() {
   return (
     <SafeAreaView style={styles.safeArea}>
       <StatusBar barStyle="dark-content" />
-      <View style={styles.container}>
-        {/* Background color blocks */}
-        <View style={styles.bgTop} />
-        <View style={styles.bgBottom} />
+      <ImageBackground
+        source={require('../assets/images/login_page_background_banner.png')}
+        style={styles.background}
+        resizeMode="cover"
+      >
+        <View style={styles.overlay} />
+        <View style={styles.container}>
+          {/* Background color blocks */}
 
-        {/* Content card */}
-        <View style={styles.card}>
-          <Text style={styles.logoText}>FreshIn10</Text>
-          <Text style={styles.title}>Delivery Partner Login</Text>
-          <Text style={styles.subtitle}>
-            Fast, organised deliveries inside your apartment complex.
-          </Text>
-
-          <View style={styles.badgeRow}>
-            <Text style={[styles.badge, styles.badgeYellow]}>Secure OTP</Text>
-            <Text style={[styles.badge, styles.badgeGreen]}>Fast Routing</Text>
-          </View>
-
-          <Text style={styles.label}>Phone number</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="+91 98765 43210"
-            placeholderTextColor="#9CA3AF"
-            keyboardType="phone-pad"
-            value={phone}
-            onChangeText={setPhone}
-          />
-
-          {step === 'otp' && (
-            <>
-              <Text style={styles.label}>Enter OTP (demo: 123456)</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="6-digit code"
-                placeholderTextColor="#9CA3AF"
-                keyboardType="number-pad"
-                maxLength={6}
-                value={otp}
-                onChangeText={setOtp}
-              />
-            </>
-          )}
-
-          {error ? <Text style={styles.errorText}>{error}</Text> : null}
-
-          <TouchableOpacity
-            style={[
-              styles.primaryButton,
-              (step === 'otp' && !otp.trim()) && styles.primaryButtonDisabled,
-              isVerifying && styles.primaryButtonDisabled,
-            ]}
-            onPress={step === 'phone' ? handleSendOtp : handleVerifyOtp}
-            disabled={(step === 'otp' && !otp.trim()) || isVerifying}
-            activeOpacity={0.8}
-          >
-            <Text style={styles.primaryButtonText}>
-              {isVerifying
-                ? 'Verifying...'
-                : step === 'phone'
-                  ? 'Send OTP'
-                  : 'Verify & Continue'}
+          {/* Content card */}
+          <View style={styles.card}>
+            <Text style={styles.logoText}>FreshIn10</Text>
+            <Text style={styles.title}>Delivery Partner Login</Text>
+            <Text style={styles.subtitle}>
+              Fast, organised deliveries inside your apartment complex.
             </Text>
-          </TouchableOpacity>
 
-          <Text style={styles.helperText}>
-            This is a demo flow. Use OTP <Text style={{ fontWeight: '700' }}>123456</Text> to sign in.
-          </Text>
+            <View style={styles.badgeRow}>
+              <Text style={[styles.badge, styles.badgeYellow]}>Secure OTP</Text>
+              <Text style={[styles.badge, styles.badgeGreen]}>Fast Routing</Text>
+            </View>
+
+            <Text style={styles.label}>Phone number</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="+91 98765 43210"
+              placeholderTextColor="#a0a8b4ff"
+              keyboardType="phone-pad"
+              value={phone}
+              onChangeText={setPhone}
+            />
+
+            {step === 'otp' && (
+              <>
+                <Text style={styles.label}>Enter OTP (demo: 123456)</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="6-digit code"
+                  placeholderTextColor="#9CA3AF"
+                  keyboardType="number-pad"
+                  maxLength={6}
+                  value={otp}
+                  onChangeText={setOtp}
+                />
+              </>
+            )}
+
+            {error ? <Text style={styles.errorText}>{error}</Text> : null}
+
+            <TouchableOpacity
+              style={[
+                styles.primaryButton,
+                (step === 'otp' && !otp.trim()) && styles.primaryButtonDisabled,
+                isVerifying && styles.primaryButtonDisabled,
+              ]}
+              onPress={step === 'phone' ? handleSendOtp : handleVerifyOtp}
+              disabled={(step === 'otp' && !otp.trim()) || isVerifying}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.primaryButtonText}>
+                {isVerifying
+                  ? 'Verifying...'
+                  : step === 'phone'
+                    ? 'Send OTP'
+                    : 'Verify & Continue'}
+              </Text>
+            </TouchableOpacity>
+
+            <Text style={styles.helperText}>
+              This is a demo flow. Use OTP <Text style={{ fontWeight: '700' }}>123456</Text> to sign in.
+            </Text>
+          </View>
         </View>
-      </View>
+      </ImageBackground>
     </SafeAreaView>
   );
 }
@@ -143,29 +149,20 @@ export default function LoginScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#FDE68A', // soft yellow
+    backgroundColor: 'transparent',
+  },
+  background: {
+    flex: 1,
+  },
+  overlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0, 0, 0, 0.25)',
   },
   container: {
     flex: 1,
-    position: 'relative',
     justifyContent: 'center',
     alignItems: 'center',
-  },
-  bgTop: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: '45%',
-    backgroundColor: '#F97316', // bright orange
-  },
-  bgBottom: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    height: '60%',
-    backgroundColor: '#FACC15', // rich yellow
+    paddingVertical: 24,
   },
   card: {
     width: '88%',
@@ -173,7 +170,7 @@ const styles = StyleSheet.create({
     borderRadius: 24,
     paddingVertical: 28,
     paddingHorizontal: 24,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: 'rgba(255, 255, 255, 0.8)',
     shadowColor: '#000',
     shadowOpacity: 0.15,
     shadowRadius: 12,
