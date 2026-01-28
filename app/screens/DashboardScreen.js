@@ -15,6 +15,40 @@ import {
 import { fetchApartmentComplexes } from '../services/deliveryService';
 import { supabase } from '../services/supabase';
 
+// Helper function to get hour in India Standard Time (IST) from a UTC timestamp
+// IST is UTC+5:30
+const getISTHour = (utcDateString) => {
+  if (!utcDateString) return null;
+  try {
+    // Parse the UTC timestamp
+    const utcDate = new Date(utcDateString);
+    
+    // Get UTC hours, minutes, seconds
+    const utcHours = utcDate.getUTCHours();
+    const utcMinutes = utcDate.getUTCMinutes();
+    
+    // Convert to IST: UTC + 5 hours 30 minutes
+    let istHours = utcHours + 5;
+    let istMinutes = utcMinutes + 30;
+    
+    // Handle minute overflow (if minutes >= 60, add to hours)
+    if (istMinutes >= 60) {
+      istHours += 1;
+      istMinutes -= 60;
+    }
+    
+    // Handle hour overflow (if hours >= 24, subtract 24)
+    if (istHours >= 24) {
+      istHours -= 24;
+    }
+    
+    return istHours;
+  } catch (error) {
+    console.error('Error converting to IST:', error);
+    return null;
+  }
+};
+
 const COMPLETED_STORAGE_KEY = '@freshin10_completed_deliveries';
 const PARTNER_ID = 'a3635b2a-3860-4290-a7cf-d6a6d08aee66';
 
@@ -118,6 +152,7 @@ export default function DashboardScreen() {
   const navigation = useNavigation();
   const [completedDeliveries, setCompletedDeliveries] = useState([]);
   const [apartmentComplexes, setApartmentComplexes] = useState([]);
+
   const [selectedTimeSlot, setSelectedTimeSlot] = useState(null);
   const [selectedApartmentId, setSelectedApartmentId] = useState(null);
   const [supabaseDeliveries, setSupabaseDeliveries] = useState([]);
@@ -203,7 +238,7 @@ export default function DashboardScreen() {
       const stored = await AsyncStorage.getItem(COMPLETED_STORAGE_KEY);
       if (stored) {
         const completed = JSON.parse(stored);
-        setCompletedDeliveries(completed);
+        setCompletedDeliveries(Array.isArray(completed) ? completed : []);
       } else {
         setCompletedDeliveries([]);
       }
@@ -267,14 +302,6 @@ export default function DashboardScreen() {
     };
   }, [filteredOrders, completedDeliveries]);
 
-  useEffect(() => {
-    console.log('Dashboard Stats Calculated:', {
-      total: stats?.total ?? 0,
-      completed: stats?.completed ?? 0,
-      pending: stats?.pending ?? 0,
-    });
-  }, [stats?.total, stats?.completed, stats?.pending]);
-
   // Load data function - memoized to prevent unnecessary re-renders
   const loadData = useCallback(async () => {
     await Promise.all([
@@ -304,6 +331,7 @@ export default function DashboardScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea}>
+
       <ImageBackground
         source={require('../assets/images/login_page_background_banner.png')}
         style={styles.background}
@@ -324,37 +352,33 @@ export default function DashboardScreen() {
           showsVerticalScrollIndicator={false}
         >
         {/* Header */}
+
         <View style={styles.header}>
           <Text style={styles.greeting}>Welcome, Partner 👋</Text>
           <Text style={styles.subText}>Here is your performance for today.</Text>
         </View>
 
+
         {/* Time Slot Selection */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Select Delivery Time Slot</Text>
-          <ScrollView 
-            horizontal 
-            showsHorizontalScrollIndicator={false} 
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
             style={styles.horizontalScroll}
             contentContainerStyle={styles.horizontalScrollContent}
           >
             {TIME_SLOTS.map((slot) => {
               const isSelected = selectedTimeSlot === slot;
-              
+
               return slot ? (
                 <TouchableOpacity
                   key={slot}
-                  style={[
-                    styles.timeSlotCard,
-                    isSelected && styles.timeSlotCardSelected,
-                  ]}
+                  style={[styles.timeSlotCard, isSelected && styles.timeSlotCardSelected]}
                   onPress={() => setSelectedTimeSlot(isSelected ? null : slot)}
                   activeOpacity={0.7}
                 >
-                  <Text style={[
-                    styles.timeSlotText,
-                    isSelected && styles.timeSlotTextSelected,
-                  ]}>
+                  <Text style={[styles.timeSlotText, isSelected && styles.timeSlotTextSelected]}>
                     {slot}
                   </Text>
                 </TouchableOpacity>
@@ -372,61 +396,58 @@ export default function DashboardScreen() {
               <Text style={styles.loadingText}>Loading apartments...</Text>
             </View>
           ) : apartmentComplexes.length > 0 ? (
-            <ScrollView 
-              horizontal 
-              showsHorizontalScrollIndicator={false} 
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
               style={styles.horizontalScroll}
               contentContainerStyle={styles.horizontalScrollContent}
             >
               {/* All button */}
               <TouchableOpacity
-                style={[
-                  styles.apartmentCard,
-                  !selectedApartmentId && styles.apartmentCardSelected,
-                ]}
+                style={[styles.apartmentCard, !selectedApartmentId && styles.apartmentCardSelected]}
                 onPress={() => setSelectedApartmentId(null)}
                 activeOpacity={0.7}
               >
-                <Text style={[
-                  styles.apartmentName,
-                  !selectedApartmentId && styles.apartmentNameSelected,
-                ]}>
+                <Text
+                  style={[
+                    styles.apartmentName,
+                    !selectedApartmentId && styles.apartmentNameSelected,
+                  ]}
+                >
                   All
                 </Text>
-                <Text style={[
-                  styles.apartmentCity,
-                  !selectedApartmentId && styles.apartmentCitySelected,
-                ]}>
+                <Text
+                  style={[
+                    styles.apartmentCity,
+                    !selectedApartmentId && styles.apartmentCitySelected,
+                  ]}
+                >
                   All Cities
                 </Text>
               </TouchableOpacity>
-              
+
               {apartmentComplexes.map((apartment) => {
                 if (!apartment || !apartment.complex_id) return null;
-                
+
                 const isSelected = selectedApartmentId === apartment.complex_id;
-                
+
                 return (
                   <TouchableOpacity
                     key={apartment.complex_id}
-                    style={[
-                      styles.apartmentCard,
-                      isSelected && styles.apartmentCardSelected,
-                    ]}
+                    style={[styles.apartmentCard, isSelected && styles.apartmentCardSelected]}
                     onPress={() => setSelectedApartmentId(isSelected ? null : apartment.complex_id)}
                     activeOpacity={0.7}
                   >
-                    <Text style={[
-                      styles.apartmentName,
-                      isSelected && styles.apartmentNameSelected,
-                    ]}>
+                    <Text style={[styles.apartmentName, isSelected && styles.apartmentNameSelected]}>
                       {apartment.name}
                     </Text>
                     {apartment.city && (
-                      <Text style={[
-                        styles.apartmentCity,
-                        isSelected && styles.apartmentCitySelected,
-                      ]}>
+                      <Text
+                        style={[
+                          styles.apartmentCity,
+                          isSelected && styles.apartmentCitySelected,
+                        ]}
+                      >
                         {apartment.city}
                       </Text>
                     )}
@@ -436,9 +457,7 @@ export default function DashboardScreen() {
             </ScrollView>
           ) : (
             <View style={styles.emptyContainer}>
-              <Text style={styles.emptyText}>
-                No apartment complexes found
-              </Text>
+              <Text style={styles.emptyText}>No apartment complexes found</Text>
             </View>
           )}
         </View>
@@ -640,7 +659,7 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   apartmentCitySelected: {
-    color: '#FFFFFF',
+    color: '#FFFFFF', // White text when selected (Spotify-inspired)
     opacity: 0.9,
   },
   loadingContainer: {
