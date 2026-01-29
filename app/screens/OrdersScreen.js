@@ -25,6 +25,8 @@ export default function OrdersScreen() {
     const selectedApartmentIdFromParams = params.selectedApartmentId || null;
     const selectedTimeSlotFromParams = params.selectedTimeSlot || null;
 
+    const hideTopSummary = !!params.hideTopSummary;
+
     const filter = filterType;
 
   // Local state to hold proof photos for completed deliveries (by order ID).
@@ -60,6 +62,16 @@ export default function OrdersScreen() {
   const [supabaseDeliveries, setSupabaseDeliveries] = useState([]);
   const [isLoadingDeliveries, setIsLoadingDeliveries] = useState(false);
   const [useSupabaseData, setUseSupabaseData] = useState(false);
+
+  useEffect(() => {
+    if (!selectedApartmentIdFromParams) return;
+    if (!Array.isArray(apartmentComplexes) || apartmentComplexes.length === 0) return;
+
+    const match = apartmentComplexes.find((c) => c?.complex_id === selectedApartmentIdFromParams) || null;
+    setSelectedApartment(match);
+    setSelectedTower(null);
+    setSelectedFloor(null);
+  }, [selectedApartmentIdFromParams, apartmentComplexes]);
 
   // Transform Supabase delivery data to match app format
   const transformSupabaseDelivery = (delivery) => {
@@ -213,10 +225,7 @@ export default function OrdersScreen() {
       loadCompletedDeliveries();
       loadPhotos();
       loadMissedDeliveries();
-      // Only load apartment complexes if not passed from dashboard
-      if (!selectedApartmentIdFromParams) {
-        loadApartmentComplexes();
-      }
+      loadApartmentComplexes();
       loadDeliveriesFromSupabase();
     }, [selectedApartmentIdFromParams])
   );
@@ -1544,7 +1553,7 @@ export default function OrdersScreen() {
         }
         
         // Show stats based on filter
-        if (filter === 'total') {
+        if (filter === 'total' && !hideTopSummary) {
           return (
             <View style={styles.deliveryStatsContainer}>
               <View style={styles.statRow}>

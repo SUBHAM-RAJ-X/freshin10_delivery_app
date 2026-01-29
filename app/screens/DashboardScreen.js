@@ -12,8 +12,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { fetchApartmentComplexes } from '../services/deliveryService';
-import { supabase } from '../services/supabase';
+import { fetchApartmentComplexes, fetchDeliveries } from '../services/deliveryService';
 
 // Helper function to get hour in India Standard Time (IST) from a UTC timestamp
 // IST is UTC+5:30
@@ -163,54 +162,20 @@ export default function DashboardScreen() {
   const loadOrders = useCallback(async () => {
     try {
       setIsLoading(true);
+      console.log('🔄 Dashboard: Loading deliveries via fetchDeliveries for partner:', PARTNER_ID);
+
+      const deliveries = await fetchDeliveries(PARTNER_ID);
+      const list = Array.isArray(deliveries) ? deliveries : [];
+
       const today = getTodayDate();
-      
-      console.log('🔄 Fetching orders for partner:', PARTNER_ID, 'on date:', today);
-      
-      const { data, error } = await supabase
-        .from('orders')
-        .select('*, addresses(*)')
-        .eq('delivery_partner_id', PARTNER_ID)
-        .eq('delivery_date', today)
-        .in('status', ['pending', 'confirmed', 'processing', 'delivered']);
-      
-      if (error) {
-        console.error('❌ Error fetching orders:', error);
-        setSupabaseDeliveries([]);
-        return;
-      }
-      
-      // Transform orders to include address data
-      const transformedOrders = (data || []).map((order) => {
-        // Handle addresses as array or object
-        const addressData = Array.isArray(order.addresses) 
-          ? (order.addresses.length > 0 ? order.addresses[0] : null)
-          : (order.addresses || null);
-        
-        return {
-          id: order.order_id || order.id || `order-${Date.now()}`,
-          order_id: order.order_id || order.id,
-          order_number: order.order_number || null,
-          customer: order.recipient_name || addressData?.contact_name || 'Unknown Customer',
-          delivery_slot: order.delivery_slot || null,
-          delivery_date: order.delivery_date || null,
-          status: order.status || 'pending',
-          rating: order.rating || null,
-          complex_id: addressData?.complex_id || null,
-          // Address details
-          building_name: addressData?.building_name || null,
-          tower: addressData?.tower || null,
-          floor_number: addressData?.floor_number || null,
-          room_number: addressData?.room_number || null,
-          city: addressData?.city || null,
-          pincode: addressData?.pincode || null,
-          // Full address object for navigation
-          address: addressData || {},
-        };
+      const todaysList = list.filter((d) => {
+        if (!d) return false;
+        if (!d.delivery_date) return true;
+        return d.delivery_date === today;
       });
-      
-      console.log('✅ Loaded orders:', transformedOrders.length);
-      setSupabaseDeliveries(transformedOrders);
+
+      console.log('✅ Dashboard: Loaded deliveries:', todaysList.length);
+      setSupabaseDeliveries(todaysList);
     } catch (error) {
       console.error('❌ Error in loadOrders:', error);
       setSupabaseDeliveries([]);
@@ -474,6 +439,7 @@ export default function DashboardScreen() {
                     filter: 'total',
                     selectedTimeSlot,
                     selectedApartmentId,
+                    hideTopSummary: true,
                   });
                 }
               }}

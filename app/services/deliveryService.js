@@ -81,7 +81,7 @@ const fetchOrdersDirectly = async (deliveryPartnerId = null) => {
           updated_at
         )
       `)
-      .in('status', ['pending', 'confirmed', 'processing'])
+      .in('status', ['pending', 'confirmed', 'processing', 'delivered'])
       .order('created_at', { ascending: false })
       .limit(100);
 
