@@ -1,56 +1,143 @@
-# Welcome to your Expo app 👋
+# FreshIn10 Delivery App
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+A React Native delivery management application built with Expo for delivery partners to manage orders, verify deliveries via OTP, and track payments.
 
-## Project documentation
+## Features
 
-See the full delivery app documentation here:
+- **Order Management**: View and filter orders by time slot and apartment complex
+- **Tower/Floor Logistics**: Top-down sorting by floor (descending) with prepaid orders prioritized
+- **OTP Verification**: Secure delivery confirmation using one-time passwords
+- **Payment Handling**: Support for UPI and cash payments with QR code generation
+- **Real-time Updates**: Live order status tracking and refresh capabilities
+- **Tutorial System**: Interactive onboarding for first-time users
+- **Legal Compliance**: Integrated legal footer with dynamic content loading
 
-- `docs/README.md`
+## Tech Stack
 
-## Get started
+- **Frontend**: React Native with Expo
+- **Backend**: Supabase (PostgreSQL)
+- **Navigation**: React Navigation
+- **Storage**: AsyncStorage for persistence
+- **Authentication**: Phone number with OTP verification
+- **UI Components**: React Native Gesture Handler, SafeAreaView
 
-1. Install dependencies
+## Project Structure
 
+```
+app/
+├── screens/
+│   ├── LoginScreen.js          # User authentication
+│   ├── DashboardScreen.js      # Main dashboard with stats
+│   ├── OrdersScreen.js         # Order management and delivery
+│   └── OrdersScreenLegacy.js   # Legacy implementation (deprecated)
+├── services/
+│   └── deliveryService.js      # API layer for Supabase
+├── navigation/
+│   └── AppNavigator.js         # Navigation configuration
+└── assets/
+    └── images/                 # App images and logos
+```
+
+## Key Features Implemented
+
+### Order Display
+- **Order Number**: Prominently displayed human-readable order number
+- **Order ID**: UUID shown with ellipsis truncation and copy-to-clipboard functionality
+- **Expandable Cards**: Tap to view order items, billing details, and payment status
+- **Status Badges**: Visual indicators for PRE-PAID, PENDING, and DELIVERED orders
+
+### Dashboard Enhancements
+- **Time Slot Filtering**: Normalized time slot matching with "All Time" option
+- **Partner Rating**: Average rating display on Reviews card
+- **Tutorial Modal**: Auto-show on first launch with help button access
+- **Legal Footer**: Modal-based legal content fetched from database
+
+### Payment & Verification
+- **UPI Integration**: QR code generation for UPI payments
+- **Cash Handling**: Manual cash payment confirmation
+- **OTP Verification**: Secure delivery completion workflow
+- **Payment Status Tracking**: Real-time payment status updates
+
+## Environment Setup
+
+1. **Install dependencies**
    ```bash
    npm install
    ```
 
-2. Start the app
+2. **Environment variables**
+   Create a `.env` file in the root directory:
+   ```
+   EXPO_PUBLIC_SUPABASE_URL=your_supabase_url
+   EXPO_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
+   EXPO_PUBLIC_MAPPLS_API_KEY=your_mappls_api_key
+   EXPO_PUBLIC_UPI_VPA=your_upi_vpa
+   ```
 
+3. **Start the development server**
    ```bash
    npx expo start
    ```
 
-In the output, you'll find options to open the app in a
+## Database Schema
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+The app uses the following key tables:
+- `orders`: Order information with UUID primary keys and human-readable order numbers
+- `addresses`: Delivery addresses with complex and floor information
+- `app_legal_content`: Legal content for footer links
+- `partners`: Delivery partner information
 
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+## Development Notes
 
-## Get a fresh project
+### Legacy Code Removal
+- Camera and Mappls geotagging references removed from production
+- Legacy screens isolated in `OrdersScreenLegacy.js`
+- Clean navigation structure in `AppNavigator.js`
 
-When you're ready, run:
+### Performance Optimizations
+- Efficient filtering and grouping algorithms
+- Memoized components and selectors
+- Optimized FlatList rendering with proper key extraction
 
-```bash
-npm run reset-project
-```
+### UI/UX Considerations
+- Consistent theme colors and styling
+- Responsive design for various screen sizes
+- Loading states and error handling
+- Toast notifications for user feedback
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+## Testing
 
-## Learn more
+The app includes fallback demo data for testing when database items are missing:
+- Demo order items for UI testing
+- Mock payment flows for development
+- Debug logging for troubleshooting
 
-To learn more about developing your project with Expo, look at the following resources:
+## Deployment
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+1. **Build for production**
+   ```bash
+   npx expo build:android
+   npx expo build:ios
+   ```
 
-## Join the community
+2. **Publish to stores**
+   - Google Play Store (Android)
+   - Apple App Store (iOS)
 
-Join our community of developers creating universal apps.
+## Contributing
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+1. Follow the existing code style and conventions
+2. Test thoroughly before submitting changes
+3. Update documentation for new features
+4. Ensure backward compatibility when possible
+
+## Support
+
+For technical support or questions:
+- Check the `docs/README.md` for detailed documentation
+- Review the console logs for debugging information
+- Verify environment variables are properly configured
+
+---
+
+**Powered by YugaYatra Retail ( OPC ) Private Limited**

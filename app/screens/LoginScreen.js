@@ -1,8 +1,8 @@
 import { useNavigation } from '@react-navigation/native';
-import React, { useState } from 'react';
+import { useState } from 'react';
 import {
+  Image,
   ImageBackground,
-  SafeAreaView,
   StatusBar,
   StyleSheet,
   Text,
@@ -10,9 +10,12 @@ import {
   TouchableOpacity,
   View
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useLanguage } from '../contexts/LanguageContext';
 
 export default function LoginScreen() {
   const navigation = useNavigation();
+  const { t, toggleLanguage, isKannada } = useLanguage();
 
   const [phone, setPhone] = useState('');
   // 'step' can be either 'phone' or 'otp' – keep it as a simple string in JS.
@@ -23,7 +26,7 @@ export default function LoginScreen() {
 
   const handleSendOtp = () => {
     if (!phone.trim()) {
-      setError('Please enter your phone number.');
+      setError(`${t('phone', 'labels')} ${t('messages.loginSuccess', 'messages').toLowerCase()}`);
       return;
     }
     setError('');
@@ -35,18 +38,18 @@ export default function LoginScreen() {
     const enteredOtp = otp.trim();
     
     if (!enteredOtp) {
-      setError('Please enter the OTP.');
+      setError(`${t('enterOtp', 'labels')} ${t('messages.loginSuccess', 'messages').toLowerCase()}`);
       return;
     }
     
     if (enteredOtp.length !== 6) {
-      setError('OTP must be 6 digits. Demo OTP: 123456');
+      setError(`OTP ${t('messages.loginSuccess', 'messages').toLowerCase()}. Demo OTP: 123456`);
       return;
     }
     
     // Check if OTP matches (demo: 123456)
     if (enteredOtp !== '123456') {
-      setError('Invalid OTP. Please enter: 123456');
+      setError(`Invalid OTP. ${t('enterOtp', 'labels')}: 123456`);
       setOtp(''); // Clear the input
       return;
     }
@@ -79,18 +82,42 @@ export default function LoginScreen() {
 
           {/* Content card */}
           <View style={styles.card}>
-            <Text style={styles.logoText}>FreshIn10</Text>
+    {/* NEW: Wrapper View to put images in a row */}
+    <View style={styles.logoRow}>
+        <Image
+          source={require('../../app/assets/images/Joint_logo.png')}
+          style={styles.logoImage}
+          resizeMode="contain"
+        />
+        
+    </View>
+            <View style={styles.poweredByContainer}>
+              
+              <Text style={styles.poweredByText}>
+                Powered by YugaYatra Retail ( OPC ) Private Limited
+              </Text>
+            </View>
             <Text style={styles.title}>Delivery Partner Login</Text>
             <Text style={styles.subtitle}>
-              Fast, organised deliveries inside your apartment complex.
+             
             </Text>
 
-            <View style={styles.badgeRow}>
-              <Text style={[styles.badge, styles.badgeYellow]}>Secure OTP</Text>
-              <Text style={[styles.badge, styles.badgeGreen]}>Fast Routing</Text>
+            {/* Language Toggle Button */}
+            <View style={styles.languageToggleContainer}>
+              <TouchableOpacity 
+                style={styles.languageToggle} 
+                onPress={toggleLanguage} 
+                activeOpacity={0.8}
+              >
+                <Text style={styles.languageToggleText}>
+                  {isKannada ? 'English' : 'ಕನ್ನಡ'}
+                </Text>
+              </TouchableOpacity>
             </View>
 
-            <Text style={styles.label}>Phone number</Text>
+            
+
+            <Text style={styles.label}>{t('phone', 'labels')}</Text>
             <TextInput
               style={styles.input}
               placeholder="+91 98765 43210"
@@ -102,7 +129,7 @@ export default function LoginScreen() {
 
             {step === 'otp' && (
               <>
-                <Text style={styles.label}>Enter OTP (demo: 123456)</Text>
+                <Text style={styles.label}>{t('enterOtp', 'labels')} (demo: 123456)</Text>
                 <TextInput
                   style={styles.input}
                   placeholder="6-digit code"
@@ -131,10 +158,12 @@ export default function LoginScreen() {
                 {isVerifying
                   ? 'Verifying...'
                   : step === 'phone'
-                    ? 'Send OTP'
-                    : 'Verify & Continue'}
+                    ? t('sendOtp', 'buttons')
+                    : `${t('verifyOtp', 'buttons')} & Continue`}
               </Text>
             </TouchableOpacity>
+
+            
 
             <Text style={styles.helperText}>
               This is a demo flow. Use OTP <Text style={{ fontWeight: '700' }}>123456</Text> to sign in.
@@ -170,12 +199,25 @@ const styles = StyleSheet.create({
     borderRadius: 24,
     paddingVertical: 28,
     paddingHorizontal: 24,
-    backgroundColor: 'rgba(255, 255, 255, 0.8)',
+    backgroundColor: 'rgba(255, 255, 255, 1)',
     shadowColor: '#000',
     shadowOpacity: 0.15,
     shadowRadius: 12,
-    shadowOffset: { width: 0, height: 6 },
+    shadowOffset: { width: 0, height: 60},
     elevation: 8,
+    
+},
+  logoImage: {
+  width: 300, 
+  height: 200,
+  resizeMode: 'contain',
+  alignSelf: 'center',
+},
+  logoYuga: {
+    width: 110,
+    height: 110,
+    alignSelf: 'right',
+    marginBottom: 10,
   },
   logoText: {
     fontSize: 20,
@@ -185,13 +227,15 @@ const styles = StyleSheet.create({
   },
   title: {
     fontSize: 22,
-    fontWeight: '700',
-    color: '#111827',
+    fontWeight: '500',
+    color: '#000000ff',
+    textAlign:'center',
   },
   subtitle: {
     marginTop: 4,
     fontSize: 14,
     color: '#4B5563',
+    selfAlign:'Center',
   },
   badgeRow: {
     flexDirection: 'row',
@@ -215,10 +259,36 @@ const styles = StyleSheet.create({
   },
   label: {
     marginTop: 16,
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#374151',
+    fontSize: 20,
+    fontWeight: '400',
+    color: '#070707ff',
+    alignSelf: 'center',
   },
+  languageToggleContainer: {
+    alignItems: 'center',
+    marginTop: 12,
+    marginBottom: 12,
+  },
+  languageToggle: {
+    paddingHorizontal: 20,
+    paddingVertical: 8,
+    borderRadius: 20,
+    backgroundColor: '#F97316',
+    borderWidth: 1,
+    borderColor: '#EA580C',
+  },
+  languageToggleText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  logoRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center', // <--- This forces both to hang from the top line
+    width: '100%',
+    marginBottom: 0,
+},
   input: {
     marginTop: 6,
     borderRadius: 999,
@@ -249,6 +319,22 @@ const styles = StyleSheet.create({
     marginTop: 8,
     fontSize: 12,
     color: '#6B7280',
+  },
+  poweredByContainer: {
+    marginTop: 1,
+    alignItems: 'center',
+  },
+  poweredByLogo: {
+    width: 120,
+    height: 100,
+     // <--- This moves it to the right
+},
+  poweredByText: {
+    marginTop: 6,
+    fontSize: 11,
+    color: '#6B7280',
+    fontWeight: '700',
+    textAlign: 'center',
   },
   errorText: {
     marginTop: 8,

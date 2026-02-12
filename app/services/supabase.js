@@ -3,15 +3,15 @@ import Constants from 'expo-constants';
 
 // Supabase configuration from environment variables
 // Priority: process.env.EXPO_PUBLIC_* > Constants.expoConfig.extra > fallback values
-const SUPABASE_URL = 
-  process.env.EXPO_PUBLIC_SUPABASE_URL || 
-  Constants.expoConfig?.extra?.supabaseUrl || 
-  'https://zaoquvwpktqthafvhnwu.supabase.co';
+const SUPABASE_URL =
+  process.env.EXPO_PUBLIC_SUPABASE_URL ||
+  Constants.expoConfig?.extra?.supabaseUrl ||
+  '';
 
 const SUPABASE_ANON_KEY = 
-  process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || 
-  Constants.expoConfig?.extra?.supabaseAnonKey || 
-  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inphb3F1dndwa3RxdGhhZnZobnd1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjgyMDAwOTUsImV4cCI6MjA4Mzc3NjA5NX0.JzNDQpRgOD4vlZ08oJxQObGrHjCQAYeBdBBleV86TH4';
+  process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ||
+  Constants.expoConfig?.extra?.supabaseAnonKey ||
+  '';
 
 // Validate that we have the required configuration
 if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
@@ -21,6 +21,22 @@ if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
 
 // Create Supabase client
 export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+export const warnIfNoActiveSession = async () => {
+  try {
+    const { data, error } = await supabase.auth.getSession();
+
+    if (error) {
+      return null;
+    }
+
+    const session = data?.session || null;
+
+    return session;
+  } catch (e) {
+    return null;
+  }
+};
 
 // Test Supabase connection (non-blocking, safe to call)
 export const testSupabaseConnection = async () => {

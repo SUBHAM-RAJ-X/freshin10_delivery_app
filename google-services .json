@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "342983892256",
+    "project_id": "freshin10",
+    "storage_bucket": "freshin10.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:342983892256:android:d44b4ef486baf909148b45",
+        "android_client_info": {
+          "package_name": "com.fresh.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAf5U7Cm4Sz6ISs_vNI8JClRAPoldh8yWQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
