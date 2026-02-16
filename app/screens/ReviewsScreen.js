@@ -1,17 +1,18 @@
 import { useRoute } from '@react-navigation/native';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-    ActivityIndicator,
-    FlatList,
-    RefreshControl,
-    StyleSheet,
-    Text,
-    View,
+  ActivityIndicator,
+  FlatList,
+  RefreshControl,
+  StyleSheet,
+  Text,
+  View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { fetchApartmentComplexes, fetchOrders, PARTNER_ID } from '../services/deliveryService';
 
 const TIME_SLOTS = [
+  '08:00 AM - 10:00 AM',
   '10:00 AM - 12:00 PM',
   '12:00 PM - 02:00 PM',
   '02:00 PM - 04:00 PM',
@@ -281,13 +282,13 @@ const styles = StyleSheet.create({
   averageRatingCard: {
     marginTop: 12,
     borderRadius: 14,
-    backgroundColor: '#111827',
+    backgroundColor: '#84d6efff',
     padding: 14,
   },
   averageRatingLabel: {
     fontSize: 12,
     fontWeight: '800',
-    color: '#E5E7EB',
+    color: '#000000ff',
   },
   averageRatingValue: {
     marginTop: 6,

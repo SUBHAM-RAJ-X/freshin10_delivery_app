@@ -3,54 +3,37 @@ import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/nativ
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   ImageBackground,
   Modal,
   RefreshControl,
   ScrollView,
+  StatusBar,
   StyleSheet,
   Text,
   TouchableOpacity,
-  View,
+  View
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
+import LegalContentModal from '../components/LegalContentModal';
 import { useLanguage } from '../contexts/LanguageContext';
-import { fetchApartmentComplexes, fetchOrders, PARTNER_ID } from '../services/deliveryService';
+import { fetchApartmentComplexes, fetchOrders } from '../services/deliveryService';
 
-// Helper function to get hour in India Standard Time (IST) from a UTC timestamp
-// IST is UTC+5:30
-const getISTHour = (utcDateString) => {
-  if (!utcDateString) return null;
-  try {
-    // Parse the UTC timestamp
-    const utcDate = new Date(utcDateString);
-    
-    // Get UTC hours, minutes, seconds
-    const utcHours = utcDate.getUTCHours();
-    const utcMinutes = utcDate.getUTCMinutes();
-    
-    // Convert to IST: UTC + 5 hours 30 minutes
-    let istHours = utcHours + 5;
-    let istMinutes = utcMinutes + 30;
-    
-    // Handle minute overflow (if minutes >= 60, add to hours)
-    if (istMinutes >= 60) {
-      istHours += 1;
-      istMinutes -= 60;
-    }
-    
-    // Handle hour overflow (if hours >= 24, subtract 24)
-    if (istHours >= 24) {
-      istHours -= 24;
-    }
-    
-    return istHours;
-  } catch (error) {
-    console.error('Error converting to IST:', error);
-    return null;
-  }
+// --- FRESH VEGETABLE THEME CONSTANTS ---
+const COLORS = {
+  primaryGreen: '#43A047',
+  darkGreen: '#1B5E20',
+  carrotOrange: '#FB8C00',
+  tomatoRed: '#E53935',
+  darkText: '#1A1A1A',
+  softGrey: '#9E9E9E',
+  background: '#FFFDF7',
+  white: '#FFFFFF',
+  cardShadow: 'rgba(67, 160, 71, 0.2)',
 };
 
+// --- HELPER FUNCTIONS ---
 const normalizeAddress = (addresses) => {
   if (!addresses) return null;
   if (Array.isArray(addresses)) return addresses[0] || null;
@@ -60,35 +43,20 @@ const normalizeAddress = (addresses) => {
 const COMPLETED_STORAGE_KEY = '@freshin10_completed_deliveries';
 const TUTORIAL_STORAGE_KEY = '@freshin10_tutorial_seen_v1';
 
-// Time slot constants
 const TIME_SLOTS = [
   '08:00 AM - 10:00 AM',
   '10:00 AM - 12:00 PM',
   '12:00 PM - 02:00 PM',
-  '02:00 PM - 04:00 PM',
   '04:00 PM - 06:00 PM',
 ];
 
 const getTutorialSteps = (t) => [
-  {
-    title: t('tutorial.step1.title', 'tutorial'),
-    body: t('tutorial.step1.description', 'tutorial'),
-  },
-  {
-    title: t('tutorial.step2.title', 'tutorial'),
-    body: t('tutorial.step2.description', 'tutorial'),
-  },
-  {
-    title: t('tutorial.step3.title', 'tutorial'),
-    body: t('tutorial.step3.description', 'tutorial'),
-  },
-  {
-    title: t('tutorial.step4.title', 'tutorial'),
-    body: t('tutorial.step4.description', 'tutorial'),
-  },
+  { title: t('tutorial.step1.title', 'tutorial'), body: t('tutorial.step1.description', 'tutorial') },
+  { title: t('tutorial.step2.title', 'tutorial'), body: t('tutorial.step2.description', 'tutorial') },
+  { title: t('tutorial.step3.title', 'tutorial'), body: t('tutorial.step3.description', 'tutorial') },
+  { title: t('tutorial.step4.title', 'tutorial'), body: t('tutorial.step4.description', 'tutorial') },
 ];
 
-// Helper function to get today's date in YYYY-MM-DD format
 const getTodayDate = () => {
   const today = new Date();
   const year = today.getFullYear();
@@ -99,11 +67,7 @@ const getTodayDate = () => {
 
 const normalizeSlotKey = (value) => {
   if (value == null) return '';
-  return String(value)
-    .toLowerCase()
-    .replace(/\./g, '')
-    .replace(/\s+/g, '')
-    .replace(/:00/g, '');
+  return String(value).toLowerCase().replace(/\./g, '').replace(/\s+/g, '').replace(/:00/g, '');
 };
 
 const SLOT_ALIASES = {
@@ -111,23 +75,17 @@ const SLOT_ALIASES = {
   '08-10': '08:00 AM - 10:00 AM',
   '8am-10am': '08:00 AM - 10:00 AM',
   '08am-10am': '08:00 AM - 10:00 AM',
-  '8:00am-10:00am': '08:00 AM - 10:00 AM',
-  '08:00am-10:00am': '08:00 AM - 10:00 AM',
   '10-12': '10:00 AM - 12:00 PM',
   '10am-12pm': '10:00 AM - 12:00 PM',
-  '10:00am-12:00pm': '10:00 AM - 12:00 PM',
   '12-2': '12:00 PM - 02:00 PM',
   '12-02': '12:00 PM - 02:00 PM',
   '12pm-2pm': '12:00 PM - 02:00 PM',
-  '12:00pm-2:00pm': '12:00 PM - 02:00 PM',
   '2-4': '02:00 PM - 04:00 PM',
   '02-04': '02:00 PM - 04:00 PM',
   '2pm-4pm': '02:00 PM - 04:00 PM',
-  '2:00pm-4:00pm': '02:00 PM - 04:00 PM',
   '4-6': '04:00 PM - 06:00 PM',
   '04-06': '04:00 PM - 06:00 PM',
   '4pm-6pm': '04:00 PM - 06:00 PM',
-  '4:00pm-6:00pm': '04:00 PM - 06:00 PM',
 };
 
 const canonicalizeTimeSlot = (slot) => {
@@ -138,46 +96,24 @@ const canonicalizeTimeSlot = (slot) => {
   return SLOT_ALIASES[key] || String(slot).trim();
 };
 
-// Helper function to check if delivery slot matches time slot
+// Updated Match Logic (Syncs with DB 'Morning 8-12' format)
 const matchesTimeSlot = (deliverySlot, timeSlot) => {
   try {
     if (!timeSlot) return true;
     if (!deliverySlot) return false;
 
+    const dbValue = String(deliverySlot).trim();
+    const uiValue = String(timeSlot).trim();
+
+    if (dbValue === 'Morning 8-12') return uiValue === '08:00 AM - 10:00 AM' || uiValue === '10:00 AM - 12:00 PM';
+    if (dbValue === 'Afternoon 12-4') return uiValue === '12:00 PM - 02:00 PM' || uiValue === '02:00 PM - 04:00 PM';
+    if (dbValue === 'Evening 4-8') return uiValue === '04:00 PM - 06:00 PM' || uiValue === '06:00 PM - 08:00 PM';
+
     const deliveryCanonical = canonicalizeTimeSlot(deliverySlot);
     const selectedCanonical = canonicalizeTimeSlot(timeSlot);
-
     return normalizeSlotKey(deliveryCanonical) === normalizeSlotKey(selectedCanonical);
   } catch (error) {
     console.error('Error in matchesTimeSlot:', error);
-    return false;
-  }
-};
-
-// Helper function to match delivery to apartment complex
-const matchesApartmentComplex = (delivery, apartment) => {
-  try {
-    if (!apartment || !delivery || typeof apartment !== 'object' || typeof delivery !== 'object') {
-      return false;
-    }
-    
-    const buildingName = (delivery.building_name || '').toString().toLowerCase().trim();
-    const apartmentName = (apartment.name || '').toString().toLowerCase().trim();
-    
-    if (!buildingName || !apartmentName || buildingName.length === 0 || apartmentName.length === 0) {
-      return false;
-    }
-    
-    // Exact match
-    if (buildingName === apartmentName) return true;
-    
-    // Flexible matching with includes
-    if (apartmentName.length >= 2 && buildingName.includes(apartmentName)) return true;
-    if (buildingName.length >= 2 && apartmentName.includes(buildingName)) return true;
-    
-    return false;
-  } catch (error) {
-    console.error('Error in matchesApartmentComplex:', error);
     return false;
   }
 };
@@ -188,7 +124,7 @@ export default function DashboardScreen() {
   const navigation = useNavigation();
   const route = useRoute();
   const { t, toggleLanguage, isKannada } = useLanguage();
-  
+
   const [completedDeliveries, setCompletedDeliveries] = useState([]);
   const [apartmentComplexes, setApartmentComplexes] = useState([]);
 
@@ -205,61 +141,61 @@ export default function DashboardScreen() {
   const [tutorialStep, setTutorialStep] = useState(0);
 
   const [legalModalVisible, setLegalModalVisible] = useState(false);
-  const [legalSlug, setLegalSlug] = useState(null);
-  const [legalLoading, setLegalLoading] = useState(false);
-  const [legalError, setLegalError] = useState(null);
-  const [legalContent, setLegalContent] = useState(null);
+  const [legalTitle, setLegalTitle] = useState('');
+  const [legalContent, setLegalContent] = useState('');
 
   const getFriendlyErrorMessage = useCallback((e) => {
     const code = e?.code || e?.error?.code || e?.cause?.code || null;
-    if (code === '42501') {
-      return 'Access restricted. Please check partner permissions.';
-    }
+    if (code === '42501') return 'Access restricted. Please check partner permissions.';
     return e?.message || String(e);
   }, []);
 
-  // Fetch orders for today
   const loadOrders = useCallback(async () => {
     try {
       setIsLoading(true);
       setOrdersError(null);
-      const today = getTodayDate();
-      console.log('🔄 Dashboard: Fetching orders...', {
-        partnerId: PARTNER_ID,
-        deliveryDate: today,
-      });
 
-      const result = await fetchOrders({ deliveryDate: today });
-      const list = Array.isArray(result) ? result : [];
+      // Fetching all orders (God Mode enabled in service)
+      console.log("Fetching orders...");
+      const response = await fetchOrders({});
 
-      const transformed = list.map((order) => {
-        const address = normalizeAddress(order?.addresses);
+      let rawList = [];
+      if (Array.isArray(response)) {
+        rawList = response;
+      } else if (response && Array.isArray(response.data)) {
+        rawList = response.data;
+      } else if (response && response.error) {
+        throw response.error;
+      }
+
+      console.log("Orders fetched count:", rawList.length);
+
+      const transformed = rawList.map((order) => {
+        const joinedAddress = normalizeAddress(order?.addresses);
+        const jsonAddress = order?.delivery_address;
+
+        // Priority: Order > Joined > JSON
+        const complexId = order?.complex_id || joinedAddress?.complex_id || jsonAddress?.complex_id || null;
+
+        const apartmentName = order?.apartment_complexes?.name
+          || joinedAddress?.apartment_complexes?.name
+          || joinedAddress?.building_name
+          || jsonAddress?.building_name
+          || t('unknownBuilding', 'labels');
+
         return {
           ...order,
-          id: order?.order_id ?? null,
-          complex_id: address?.complex_id ?? null,
-          building_name:
-            address?.apartment_complexes?.name ??
-            address?.building_name ??
-            order?.building_name ??
-            null,
+          id: order.order_id,
+          complex_id: complexId, // IMPORTANT: Used for grouping
+          building_name: apartmentName,
+          is_prepaid: !!order.is_prepaid,
+          status: order.status || 'pending',
+          payment_status: order.payment_status
         };
       });
-
-      console.table(
-        transformed.map((o) => ({
-          ID: o?.id ?? null,
-          ComplexID: o?.complex_id ?? null,
-          Slot: o?.delivery_slot ?? null,
-          Status: o?.status ?? null,
-          Rating: o?.rating ?? null,
-        }))
-      );
-
-      console.log('✅ Dashboard: Loaded orders:', transformed.length);
       setSupabaseDeliveries(transformed);
     } catch (error) {
-      console.error('❌ Error in loadOrders:', error);
+      console.error("Load Orders Error:", error);
       setOrdersError(getFriendlyErrorMessage(error));
       setSupabaseDeliveries([]);
     } finally {
@@ -268,21 +204,26 @@ export default function DashboardScreen() {
     }
   }, [getFriendlyErrorMessage]);
 
-  // Load apartment complexes
   const loadApartmentComplexes = useCallback(async () => {
     try {
       setApartmentsError(null);
-      const complexes = await fetchApartmentComplexes();
-      setApartmentComplexes(complexes || []);
-      console.log('✅ Loaded apartment complexes:', complexes?.length || 0);
+      const response = await fetchApartmentComplexes();
+
+      let complexes = [];
+      if (Array.isArray(response)) {
+        complexes = response;
+      } else if (response && Array.isArray(response.data)) {
+        complexes = response.data;
+      }
+
+      setApartmentComplexes(complexes);
     } catch (error) {
-      console.error('❌ Error loading apartment complexes:', error);
+      console.error("Load Apartments Error:", error);
       setApartmentsError(getFriendlyErrorMessage(error));
       setApartmentComplexes([]);
     }
   }, [getFriendlyErrorMessage]);
 
-  // Load completed deliveries from AsyncStorage
   const loadCompletedDeliveries = useCallback(async () => {
     try {
       const stored = await AsyncStorage.getItem(COMPLETED_STORAGE_KEY);
@@ -293,7 +234,6 @@ export default function DashboardScreen() {
         setCompletedDeliveries([]);
       }
     } catch (error) {
-      console.error('Error loading completed deliveries:', error);
       setCompletedDeliveries([]);
     }
   }, []);
@@ -323,9 +263,7 @@ export default function DashboardScreen() {
     setTutorialStep(0);
     try {
       await AsyncStorage.setItem(TUTORIAL_STORAGE_KEY, '1');
-    } catch {
-      // ignore
-    }
+    } catch {}
   }, []);
 
   const openTutorial = useCallback(() => {
@@ -333,63 +271,69 @@ export default function DashboardScreen() {
     setTutorialVisible(true);
   }, []);
 
-  const openLegal = useCallback((slug) => {
+  const openLegal = useCallback((type) => {
+    if (type === 'privacy') {
+      setLegalTitle(t('privacy', 'legal'));
+      setLegalContent(t('privacy_content', 'content') || '');
+    } else if (type === 'refund') {
+      setLegalTitle(t('refund', 'legal'));
+      setLegalContent(t('refund_content', 'content') || '');
+    } else {
+      return;
+    }
     setLegalModalVisible(true);
-    setLegalSlug(slug);
-    setLegalLoading(false);
-    setLegalError(null);
-    // Use frontend translations instead of fetching from Supabase
-    setLegalContent({
-      title: t(slug === 'privacy-policy' ? 'privacy' : 'refund', 'legal'),
-      content: t(slug === 'privacy-policy' ? 'privacy' : 'refund', 'legal'),
-    });
   }, [t]);
 
   const closeLegal = useCallback(() => {
     setLegalModalVisible(false);
-    setLegalSlug(null);
-    setLegalLoading(false);
-    setLegalError(null);
-    setLegalContent(null);
+    setLegalTitle('');
+    setLegalContent('');
   }, []);
 
-  // Filter orders based on selected time slot and apartment
   const filteredOrders = useMemo(() => {
     if (!supabaseDeliveries || !Array.isArray(supabaseDeliveries)) {
       return [];
     }
-    
     const selectedApartment = selectedApartmentId
       ? apartmentComplexes.find((c) => c?.complex_id === selectedApartmentId)
       : null;
-    
     return supabaseDeliveries.filter((order) => {
       if (!order) return false;
-
-      const complexId = order?.complex_id ?? normalizeAddress(order?.addresses)?.complex_id ?? null;
-
-      if (__DEV__ && selectedTimeSlot) {
-        console.log('Slot Debug:', {
-          dbSlot: order?.delivery_slot,
-          selectedSlot: selectedTimeSlot,
-          dbCanonical: canonicalizeTimeSlot(order?.delivery_slot),
-          selectedCanonical: canonicalizeTimeSlot(selectedTimeSlot),
-        });
-      }
+      const complexId = order.complex_id; // Using the transformed property
 
       const matchesSlot = selectedTimeSlot ? matchesTimeSlot(order.delivery_slot, selectedTimeSlot) : true;
-      
       const matchesApartment = selectedApartmentId
         ? complexId === selectedApartmentId
         : true;
-      
       return matchesSlot && matchesApartment;
     });
   }, [supabaseDeliveries, selectedTimeSlot, selectedApartmentId, apartmentComplexes]);
 
-  // Calculate stats from filtered orders
+  const apartmentOrderCounts = useMemo(() => {
+    const counts = new Map();
+    if (!Array.isArray(supabaseDeliveries)) return counts;
+
+    // Filter list only by Time Slot (counts should show for all apartments)
+    const list = selectedTimeSlot
+      ? supabaseDeliveries.filter((o) => matchesTimeSlot(o?.delivery_slot, selectedTimeSlot))
+      : supabaseDeliveries;
+
+    for (const order of list) {
+      if (!order) continue;
+
+      // FIX: Use the calculated `complex_id` from loadOrders.
+      // Do NOT recalculate from address here to avoid mismatch.
+      const complexId = order.complex_id;
+
+      if (!complexId) continue;
+      counts.set(complexId, (counts.get(complexId) || 0) + 1);
+    }
+    return counts;
+  }, [supabaseDeliveries, selectedTimeSlot]);
+
   const stats = useMemo(() => {
     const ordersList = filteredOrders || [];
+
     const delivered =
       ordersList.filter((order) => {
         if (!order) return false;
@@ -400,35 +344,25 @@ export default function DashboardScreen() {
       ordersList.filter((order) => {
         if (!order) return false;
         const s = safeLower(order.status);
-        const isPrepaid = Boolean(order?.is_prepaid) || s === 'pre-ordered' || s === 'preordered' || s === 'pre_ordered';
-        return isPrepaid && s !== 'delivered';
+        if (s === 'delivered' || s === 'cancelled') return false;
+        return order.is_prepaid === true || order.payment_status === 'paid';
       }).length || 0;
 
     const pending =
       ordersList.filter((order) => {
         if (!order) return false;
         const s = safeLower(order.status);
-        const isPrepaid = Boolean(order?.is_prepaid) || s === 'pre-ordered' || s === 'preordered' || s === 'pre_ordered';
-        return !isPrepaid && s !== 'delivered';
+        if (s === 'delivered' || s === 'cancelled') return false;
+        const isPrepaid = order.is_prepaid === true || order.payment_status === 'paid';
+        return !isPrepaid;
       }).length || 0;
 
     const total = prepaid + pending + delivered;
-
-    // On-time calculation - if rating exists, consider it on-time
-    const onTime =
-      ordersList.filter((order) => {
-        if (!order) return false;
-        const isDelivered = String(order.status || '').toLowerCase() === 'delivered';
-        return isDelivered && order.rating != null;
-      }).length || 0;
-    const onTimePercentage = delivered > 0 ? Math.round((onTime / delivered) * 100) : 0;
-    
-    return { 
+    return {
       total: total || 0,
       prepaid: prepaid || 0,
       pending: pending || 0,
       delivered: delivered || 0,
-      onTimePercentage: onTimePercentage || 0 
     };
   }, [filteredOrders]);
 
@@ -452,7 +386,6 @@ export default function DashboardScreen() {
     return count > 0 ? sum / count : null;
   }, [filteredOrders]);
 
-  // Load data function - memoized to prevent unnecessary re-renders
   const loadData = useCallback(async () => {
     await Promise.all([
       loadCompletedDeliveries(),
@@ -461,7 +394,6 @@ export default function DashboardScreen() {
     ]);
   }, [loadCompletedDeliveries, loadApartmentComplexes, loadOrders]);
 
-  // Load data on mount
   useEffect(() => {
     loadData();
   }, [loadData]);
@@ -472,818 +404,763 @@ export default function DashboardScreen() {
     loadData();
   }, [loadData, route?.params?.refreshAt]);
 
-  useEffect(() => {
-    const markDeliveredOrderId = route?.params?.markDeliveredOrderId ?? null;
-    if (!markDeliveredOrderId) return;
-
-    setSupabaseDeliveries((prev) => {
-      if (!Array.isArray(prev)) return prev;
-      return prev.map((o) => {
-        const id = o?.order_id ?? o?.id ?? null;
-        if (id !== markDeliveredOrderId) return o;
-        return {
-          ...o,
-          status: 'delivered',
-        };
-      });
-    });
-  }, [route?.params?.markDeliveredOrderId]);
-
-  // Reload data when screen comes into focus
   useFocusEffect(
     useCallback(() => {
       loadData();
     }, [loadData])
   );
 
-  // Handle refresh
   const onRefresh = useCallback(() => {
     setIsRefreshing(true);
     loadData();
   }, [loadData]);
 
+  // --- NAVIGATION HELPER: Passes apartmentComplexes ---
+  const navigateToOrders = (filterType, filterValue) => {
+    navigation?.navigate('Orders', {
+      filterType,
+      filter: filterValue,
+      selectedTimeSlot,
+      selectedApartmentId,
+      apartmentComplexes: apartmentComplexes
+    });
+  };
+
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <View style={styles.mainContainer}>
+      <StatusBar barStyle="light-content" backgroundColor="transparent" translucent={true} />
 
-      <ImageBackground
-        source={require('../assets/images/login_page_background_banner.png')}
-        style={styles.background}
-        resizeMode="cover"
-      >
-        <View pointerEvents="none" style={styles.overlay} />
-        <ScrollView
-          style={styles.scrollView}
-          contentContainerStyle={styles.scrollContent}
-          refreshControl={
-            <RefreshControl
-              refreshing={isRefreshing}
-              onRefresh={onRefresh}
-              tintColor="#3B82F6"
-              colors={['#3B82F6']}
-            />
-          }
-          showsVerticalScrollIndicator={false}
+      {/* Header with Background Image and Organic Curve */}
+      <View style={styles.headerContainer}>
+        <ImageBackground
+          source={require('../assets/images/Delivery_guy_dashboard_image.jpeg')}
+          style={styles.headerImageBackground}
+          resizeMode="cover"
         >
-        {/* Header */}
+          <View style={styles.headerOverlay}>
+            <SafeAreaView edges={['top']} style={styles.headerSafeArea}>
+              <View style={styles.headerContent}>
+                <View>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Image
+                      source={require('../../app/assets/images/freshin10_logo-bg_removed.png')}
+                      style={styles.logodashboard}
+                      resizeMode="contain"
+                    />
+                  </View>
+                  <Text style={styles.headerSubText}>{t('deliveryPartnerDashboard', 'labels')}</Text>
+                </View>
+                <View style={styles.headerActions}>
+                  <TouchableOpacity
+                    style={styles.languagePill}
+                    onPress={toggleLanguage}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={styles.languageText}>{isKannada ? 'EN' : 'KN'}</Text>
+                  </TouchableOpacity>
 
-        <View style={styles.header}>
-          <View style={styles.headerRow}>
-            <View style={styles.headerTextBlock}>
-              <Text style={styles.greeting}>Welcome, Partner 👋</Text>
-              <Text style={styles.subText}>Here is your performance for today.</Text>
-            </View>
-            <View style={styles.headerButtonsRow}>
-              <TouchableOpacity 
-                style={styles.languageToggleHeaderButton} 
-                onPress={toggleLanguage} 
-                activeOpacity={0.8}
-              >
-                <Text style={styles.languageToggleHeaderText}>
-                  {isKannada ? 'English' : 'ಕನ್ನಡ'}
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.helpButton} onPress={openTutorial} activeOpacity={0.8}>
-                <Icon name="hand-heart" size={24} color="#158932ff" />
-              </TouchableOpacity>
-            </View>
+                  <TouchableOpacity
+                    style={styles.iconCircle}
+                    onPress={openTutorial}
+                    activeOpacity={0.8}
+                  >
+                    <Icon name="help-circle-outline" size={24} color={COLORS.primaryGreen} />
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </SafeAreaView>
           </View>
-        </View>
+        </ImageBackground>
+      </View>
 
+      <ScrollView
+        style={styles.scrollView}
+        contentContainerStyle={styles.scrollContent}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefreshing}
+            onRefresh={onRefresh}
+            tintColor={COLORS.primaryGreen}
+            colors={[COLORS.primaryGreen, COLORS.carrotOrange]}
+          />
+        }
+        showsVerticalScrollIndicator={false}
+      >
+
+        {/* Error Banner */}
         {(ordersError || apartmentsError) && (
           <View style={styles.errorBanner}>
-            <Text style={styles.errorBannerTitle}>Data Load Error</Text>
-            {ordersError ? <Text style={styles.errorBannerText}>Orders: {ordersError}</Text> : null}
-            {apartmentsError ? (
-              <Text style={styles.errorBannerText}>Apartments: {apartmentsError}</Text>
-            ) : null}
+            <Icon name="alert-circle" size={20} color={COLORS.tomatoRed} style={{ marginRight: 8 }} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.errorBannerTitle}>{t('attentionNeeded', 'labels')}</Text>
+              <Text style={styles.errorBannerText}>{ordersError || apartmentsError}</Text>
+            </View>
           </View>
         )}
-
+        {/* Dashboard Grid */}
 
         {/* Time Slot Selection */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Select Delivery Time Slot</Text>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={styles.horizontalScroll}
-            contentContainerStyle={styles.horizontalScrollContent}
-          >
+        <View style={styles.sectionContainer}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', marginLeft: 20, marginBottom: 12 }}>
+            <Icon name="clock-time-four-outline" size={18} color={COLORS.darkText} style={{ marginRight: 6 }} />
+            <Text style={styles.sectionTitle}>{t('deliveryTime', 'labels')}</Text>
+          </View>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalList}>
             <TouchableOpacity
-              key="all-time"
-              style={[styles.timeSlotCard, !selectedTimeSlot && styles.timeSlotCardSelected]}
+              style={[styles.chip, !selectedTimeSlot && styles.chipActive]}
               onPress={() => setSelectedTimeSlot(null)}
-              activeOpacity={0.7}
             >
-              <Text style={[styles.timeSlotText, !selectedTimeSlot && styles.timeSlotTextSelected]}>
-                All Time
-              </Text>
+              <Text style={[styles.chipText, !selectedTimeSlot && styles.chipTextActive]}>{t('allDay', 'labels')}</Text>
             </TouchableOpacity>
-
             {TIME_SLOTS.map((slot) => {
               const isSelected = selectedTimeSlot === slot;
-
-              return slot ? (
+              return (
                 <TouchableOpacity
                   key={slot}
-                  style={[styles.timeSlotCard, isSelected && styles.timeSlotCardSelected]}
+                  style={[styles.chip, isSelected && styles.chipActive]}
                   onPress={() => setSelectedTimeSlot(isSelected ? null : slot)}
-                  activeOpacity={0.7}
                 >
-                  <Text style={[styles.timeSlotText, isSelected && styles.timeSlotTextSelected]}>
-                    {slot}
-                  </Text>
+                  <Text style={[styles.chipText, isSelected && styles.chipTextActive]}>{slot}</Text>
                 </TouchableOpacity>
-              ) : null;
+              );
             })}
           </ScrollView>
         </View>
 
-        {/* Apartment Complex Selection */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>{t('apartment', 'labels')}</Text>
+        {/* Apartment Selection */}
+        <View style={styles.sectionContainer}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', marginLeft: 20, marginBottom: 12 }}>
+            <Icon name="map-marker-radius-outline" size={18} color={COLORS.darkText} style={{ marginRight: 6 }} />
+            <Text style={styles.sectionTitle}>{t('apartment', 'labels')}</Text>
+          </View>
           {isLoading && apartmentComplexes.length === 0 ? (
-            <View style={styles.loadingContainer}>
-              <ActivityIndicator size="small" color="#3B82F6" />
-              <Text style={styles.loadingText}>Loading apartments...</Text>
-            </View>
-          ) : apartmentComplexes.length > 0 ? (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              style={styles.horizontalScroll}
-              contentContainerStyle={styles.horizontalScrollContent}
-            >
-              {/* All button */}
+            <ActivityIndicator size="small" color={COLORS.primaryGreen} style={{ alignSelf: 'flex-start', marginLeft: 16 }} />
+          ) : (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalList}>
               <TouchableOpacity
-                style={[styles.apartmentCard, !selectedApartmentId && styles.apartmentCardSelected]}
+                style={[styles.apartmentCard, !selectedApartmentId && styles.apartmentCardActive]}
                 onPress={() => setSelectedApartmentId(null)}
-                activeOpacity={0.7}
               >
-                <Text
-                  style={[
-                    styles.apartmentName,
-                    !selectedApartmentId && styles.apartmentNameSelected,
-                  ]}
-                >
-                  All
-                </Text>
-                <Text
-                  style={[
-                    styles.apartmentCity,
-                    !selectedApartmentId && styles.apartmentCitySelected,
-                  ]}
-                >
-                  All Apartments
-                </Text>
+                <View style={[styles.apartmentIconBox, !selectedApartmentId && styles.apartmentIconBoxActive]}>
+                  <Icon name="city-variant-outline" size={20} color={!selectedApartmentId ? COLORS.white : COLORS.primaryGreen} />
+                </View>
+                <Text style={[styles.apartmentName, !selectedApartmentId && styles.apartmentNameActive]} numberOfLines={1}>{t('all', 'labels')}</Text>
               </TouchableOpacity>
 
-              {apartmentComplexes.map((apartment) => {
-                if (!apartment || !apartment.complex_id) return null;
-
-                const isSelected = selectedApartmentId === apartment.complex_id;
-
+              {apartmentComplexes.map((apt) => {
+                const isSelected = selectedApartmentId === apt.complex_id;
+                const orderCount = apartmentOrderCounts.get(apt.complex_id) || 0;
                 return (
                   <TouchableOpacity
-                    key={apartment.complex_id}
-                    style={[styles.apartmentCard, isSelected && styles.apartmentCardSelected]}
-                    onPress={() => setSelectedApartmentId(isSelected ? null : apartment.complex_id)}
-                    activeOpacity={0.7}
+                    key={apt.complex_id}
+                    style={[styles.apartmentCard, isSelected && styles.apartmentCardActive]}
+                    onPress={() => setSelectedApartmentId(isSelected ? null : apt.complex_id)}
                   >
-                    <Text style={[styles.apartmentName, isSelected && styles.apartmentNameSelected]}>
-                      {apartment.name}
-                    </Text>
-                    {apartment.city && (
-                      <Text
-                        style={[
-                          styles.apartmentCity,
-                          isSelected && styles.apartmentCitySelected,
-                        ]}
-                      >
-                        {apartment.city}
-                      </Text>
-                    )}
+                    <View style={[styles.apartmentIconBox, isSelected && styles.apartmentIconBoxActive]}>
+                      <Icon name="home-city-outline" size={20} color={isSelected ? COLORS.white : COLORS.primaryGreen} />
+                    </View>
+                    <Text style={[styles.apartmentName, isSelected && styles.apartmentNameActive]} numberOfLines={1}>{apt.name}</Text>
+                    <Text style={[styles.apartmentCount, isSelected && styles.apartmentCountActive]}>{orderCount}</Text>
                   </TouchableOpacity>
-                );
+                )
               })}
             </ScrollView>
-          ) : (
-            <View style={styles.emptyContainer}>
-              <Text style={styles.emptyText}>No apartment complexes found</Text>
-            </View>
           )}
         </View>
 
-        {/* Stats Cards */}
-        <View style={styles.statsContainer}>
-          <View style={styles.statsRow}>
+        {/* Dashboard Grid */}
+        <View style={styles.gridContainer}>
+
+          <Text style={[styles.sectionTitle, { marginLeft: 0 }]}>{t('todayOverview', 'labels')}</Text>
+
+          <View style={styles.row}>
+            {/* Total Orders */}
             <TouchableOpacity
-              style={[styles.statCard, styles.statCardDark]}
-              onPress={() => {
-                if (navigation) {
-                  navigation.navigate('Orders', {
-                    filterType: 'active',
-                    filter: 'active',
-                    selectedTimeSlot,
-                    selectedApartmentId,
-                    hideTopSummary: true,
-                  });
-                }
-              }}
-              activeOpacity={0.8}
+              style={[styles.card, styles.cardGreen]}
+              activeOpacity={0.9}
+              onPress={() => navigateToOrders('active', 'active')}
             >
-              <Text style={styles.statLabel}>Total</Text>
-              <Text style={styles.statValue}>{(stats?.prepaid ?? 0) + (stats?.pending ?? 0)}</Text>
+              <View style={styles.cardHeader}>
+                <View style={styles.iconCircleWhite}>
+                  <Icon name="basket" size={22} color={COLORS.primaryGreen} />
+                </View>
+                <Text style={styles.cardValueWhite}>{(stats?.prepaid ?? 0) + (stats?.pending ?? 0)}</Text>
+              </View>
+              <Text style={styles.cardLabelWhite}>{t('totalOrders', 'labels')}</Text>
+              <Icon name="chevron-right" size={18} color="rgba(255,255,255,0.8)" style={styles.cardArrow} />
             </TouchableOpacity>
 
+            {/* Pending */}
             <TouchableOpacity
-              style={[styles.statCard, styles.statCardIndigo]}
-              onPress={() => {
-                if (navigation) {
-                  navigation.navigate('Orders', {
-                    filterType: 'total',
-                    filter: 'prepaid',
-                    selectedTimeSlot,
-                    selectedApartmentId,
-                  });
-                }
-              }}
-              activeOpacity={0.8}
+              style={[styles.card, styles.cardOrange]}
+              activeOpacity={0.9}
+              onPress={() => navigateToOrders('pending', 'pending')}
             >
-              <Text style={[styles.statLabel, styles.statTextLight]}>Pre-paid</Text>
-              <Text style={[styles.statValue, styles.statTextLight]}>{stats?.prepaid ?? 0}</Text>
-            </TouchableOpacity>
-          </View>
-          
-          <View style={styles.statsRow}>
-            <TouchableOpacity
-              style={[styles.statCard, styles.statCardOrange]}
-              onPress={() => {
-                if (navigation) {
-                  navigation.navigate('Orders', {
-                    filterType: 'pending',
-                    filter: 'pending',
-                    selectedTimeSlot,
-                    selectedApartmentId,
-                  });
-                }
-              }}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.statLabel}>Pending</Text>
-              <Text style={styles.statValue}>{stats?.pending ?? 0}</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.statCard, styles.statCardGreen]}
-              onPress={() => {
-                if (navigation) {
-                  navigation.navigate('Orders', {
-                    filterType: 'delivered',
-                    filter: 'delivered',
-                    selectedTimeSlot,
-                    selectedApartmentId,
-                  });
-                }
-              }}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.statLabel}>Delivered</Text>
-              <Text style={styles.statValue}>{stats?.delivered ?? 0}</Text>
+              <View style={styles.cardHeader}>
+                <View style={styles.iconCircleWhite}>
+                  <Icon name="truck-fast" size={22} color={COLORS.carrotOrange} />
+                </View>
+                <Text style={styles.cardValueWhite}>{stats?.pending ?? 0}</Text>
+              </View>
+              <Text style={styles.cardLabelWhite}>{t('pending', 'labels')}</Text>
+              <Icon name="chevron-right" size={18} color="rgba(255,255,255,0.8)" style={styles.cardArrow} />
             </TouchableOpacity>
           </View>
 
-          <View style={styles.statsRow}>
+          <View style={styles.row}>
+            {/* Delivered */}
             <TouchableOpacity
-              style={[styles.statCard, styles.statCardBlue]}
-              onPress={() => {
-                if (navigation) {
-                  navigation.navigate('Reviews', {
-                    selectedTimeSlot,
-                    selectedApartmentId,
-                  });
-                }
-              }}
-              activeOpacity={0.8}
+              style={styles.card}
+              activeOpacity={0.9}
+              onPress={() => navigateToOrders('delivered', 'delivered')}
             >
-              <Text style={[styles.statLabel, styles.statTextLight]}>Reviews</Text>
-              <Text style={[styles.statValue, styles.statTextLight]}>{reviews.length}</Text>
-              <Text style={[styles.statSubValue, styles.statTextLight]}>
-                Avg Rating: {averagePartnerRating == null ? '--' : averagePartnerRating.toFixed(1)}
-              </Text>
+              <View style={styles.cardHeader}>
+                <View style={[styles.iconCircle, { backgroundColor: '#E8F5E9' }]}>
+                  <Icon name="shopping" size={22} color={COLORS.primaryGreen} />
+                </View>
+                <Text style={styles.cardValue}>{stats?.delivered ?? 0}</Text>
+              </View>
+              <Text style={styles.cardLabel}>{t('delivered', 'labels')}</Text>
             </TouchableOpacity>
 
-            <View style={[styles.statCard, { opacity: 0 }]} />
+            {/* Prepaid */}
+            <TouchableOpacity
+              style={styles.card}
+              activeOpacity={0.9}
+              onPress={() => navigateToOrders('total', 'prepaid')}
+            >
+              <View style={styles.cardHeader}>
+                <View style={[styles.iconCircle, { backgroundColor: '#FFF3E0' }]}>
+                  <Icon name="cash-multiple" size={22} color={COLORS.carrotOrange} />
+                </View>
+                <Text style={styles.cardValue}>{stats?.prepaid ?? 0}</Text>
+              </View>
+              <Text style={styles.cardLabel}>{t('prepaid', 'labels')}</Text>
+            </TouchableOpacity>
           </View>
-          <View style={styles.footer}>
-            <View style={styles.footerLinksRow}>
-              <TouchableOpacity onPress={() => openLegal('privacy-policy')} activeOpacity={0.8}>
-                <Text style={styles.footerLinkText}>Privacy Policy</Text>
-              </TouchableOpacity>
-              <Text style={styles.footerSeparator}>•</Text>
-              <TouchableOpacity onPress={() => openLegal('refund-instructions')} activeOpacity={0.8}>
-                <Text style={styles.footerLinkText}>Refund Instructions</Text>
-              </TouchableOpacity>
-              <Text style={styles.footerSeparator}>•</Text>
-              <TouchableOpacity onPress={() => openLegal('delivery-guidelines')} activeOpacity={0.8}>
-                <Text style={styles.footerLinkText}>Delivery Guidelines</Text>
-              </TouchableOpacity>
+
+          {/* Review Card */}
+          <TouchableOpacity
+            style={[styles.card, styles.fullWidthCard]}
+            activeOpacity={0.9}
+            onPress={() => navigation?.navigate('Reviews', { selectedTimeSlot, selectedApartmentId })}
+          >
+            <View style={styles.rowCentered}>
+              <View style={[styles.iconCircle, { backgroundColor: '#FFF8E1', marginRight: 12 }]}>
+                <Icon name="star-face" size={22} color={COLORS.carrotOrange} />
+              </View>
+              <View>
+                <Text style={styles.cardLabel}>{t('customerFeedback', 'labels')}</Text>
+                <Text style={styles.cardSubText}>{reviews.length} {t('reviewsCollected', 'labels')}</Text>
+              </View>
             </View>
-            <View style={styles.languageButtonContainer}>
-              <TouchableOpacity 
-                style={styles.languageButton} 
-                onPress={toggleLanguage} 
-                activeOpacity={0.8}
+
+            <View style={styles.ratingBox}>
+              <Text style={styles.ratingText}>{averagePartnerRating == null ? '--' : averagePartnerRating.toFixed(1)}</Text>
+              <Icon name="star" size={14} color={COLORS.white} style={{ marginLeft: 2 }} />
+            </View>
+          </TouchableOpacity>
+        </View>
+
+        {/* Footer */}
+        <View style={styles.footer}>
+          <View style={styles.footerLinks}>
+            <TouchableOpacity onPress={() => openLegal('privacy')}><Text style={styles.footerLink}>{t('privacy', 'labels')}</Text></TouchableOpacity>
+            <Text style={styles.footerDot}>•</Text>
+            <TouchableOpacity onPress={() => openLegal('refund')}><Text style={styles.footerLink}>{t('refunds', 'labels')}</Text></TouchableOpacity>
+          </View>
+          <Image
+            source={require('../assets/images/YY_transparent (2).png')}
+            style={styles.footerLogo}
+            resizeMode="contain"
+          />
+        </View>
+
+      </ScrollView>
+
+      {/* Tutorial Modal */}
+      <Modal visible={tutorialVisible} transparent animationType="fade" onRequestClose={closeTutorial}>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <View style={styles.modalHeaderDecor} />
+            <Text style={styles.modalTitle}>{getTutorialSteps(t)[tutorialStep]?.title}</Text>
+            <Text style={styles.modalBody}>{getTutorialSteps(t)[tutorialStep]?.body}</Text>
+
+            <View style={styles.modalProgressContainer}>
+              {getTutorialSteps(t).map((_, idx) => (
+                <View key={idx} style={[styles.progressDot, idx === tutorialStep && styles.progressDotActive]} />
+              ))}
+            </View>
+
+            <View style={styles.modalActions}>
+              <TouchableOpacity style={styles.btnSecondary} onPress={closeTutorial}>
+                <Text style={styles.btnSecondaryText}>{t('skip', 'buttons')}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.btnPrimary}
+                onPress={async () => {
+                  const steps = getTutorialSteps(t);
+                  if (tutorialStep >= steps.length - 1) {
+                    await closeTutorial();
+                  } else {
+                    setTutorialStep(s => s + 1);
+                  }
+                }}
               >
-                <Text style={styles.languageButtonText}>
-                  {isKannada ? 'English' : 'ಕನ್ನಡ (Kannada)'}
+                <Text style={styles.btnPrimaryText}>
+                  {tutorialStep >= getTutorialSteps(t).length - 1 ? t('done', 'buttons') : t('next', 'buttons')}
                 </Text>
               </TouchableOpacity>
             </View>
           </View>
         </View>
-        </ScrollView>
+      </Modal>
 
-        <Modal visible={tutorialVisible} transparent animationType="fade" onRequestClose={closeTutorial}>
-          <View style={styles.modalOverlay2}>
-            <View style={styles.modalCard2}>
-              <Text style={styles.modalTitle2}>{getTutorialSteps(t)[tutorialStep]?.title || ''}</Text>
-              <Text style={styles.modalBody2}>{getTutorialSteps(t)[tutorialStep]?.body || ''}</Text>
-
-              <View style={styles.modalProgressRow}>
-                <Text style={styles.modalProgressText}>
-                  {tutorialStep + 1} / {getTutorialSteps(t).length}
-                </Text>
-              </View>
-
-              <View style={styles.modalActions2}>
-                <TouchableOpacity style={styles.modalSecondaryBtn} onPress={closeTutorial} activeOpacity={0.85}>
-                  <Text style={styles.modalSecondaryText}>{t('skip', 'buttons')}</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.modalPrimaryBtn}
-                  onPress={async () => {
-                    const steps = getTutorialSteps(t);
-                    const isLast = tutorialStep >= steps.length - 1;
-                    if (isLast) {
-                      await closeTutorial();
-                      return;
-                    }
-                    setTutorialStep((s) => Math.min(s + 1, steps.length - 1));
-                  }}
-                  activeOpacity={0.85}
-                >
-                  <Text style={styles.modalPrimaryText}>
-                    {tutorialStep >= getTutorialSteps(t).length - 1 ? t('done', 'buttons') : t('next', 'buttons')}
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          </View>
-        </Modal>
-
-        <Modal visible={legalModalVisible} transparent animationType="slide" onRequestClose={closeLegal}>
-          <View style={styles.modalOverlay2}>
-            <View style={styles.legalCard}>
-              <View style={styles.legalHeaderRow}>
-                <Text style={styles.legalTitleText}>{legalContent?.title || legalSlug || ''}</Text>
-                <TouchableOpacity onPress={closeLegal} activeOpacity={0.85}>
-                  <Text style={styles.legalCloseText}>Close</Text>
-                </TouchableOpacity>
-              </View>
-
-              {legalLoading ? (
-                <View style={styles.legalLoadingRow}>
-                  <ActivityIndicator size="small" color="#3B82F6" />
-                  <Text style={styles.legalLoadingText}>Loading...</Text>
-                </View>
-              ) : legalError ? (
-                <Text style={styles.legalErrorText}>{legalError}</Text>
-              ) : (
-                <ScrollView style={styles.legalBodyScroll} contentContainerStyle={styles.legalBodyContent}>
-                  <Text style={styles.legalBodyText}>{legalContent?.content || legalContent?.body || ''}</Text>
-                </ScrollView>
-              )}
-            </View>
-          </View>
-        </Modal>
-      </ImageBackground>
-    </SafeAreaView>
+      <LegalContentModal
+        visible={legalModalVisible}
+        onClose={closeLegal}
+        title={legalTitle}
+        content={legalContent}
+      />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
+  mainContainer: {
     flex: 1,
-    backgroundColor: 'transparent',
+    backgroundColor: COLORS.background, 
   },
-  background: {
+  headerContainer: {
+    borderBottomLeftRadius: 32,
+    borderBottomRightRadius: 32,
+    overflow: 'hidden', 
+    elevation: 4,
+    shadowColor: '#1B5E20',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.15,
+    shadowRadius: 8,
+    zIndex: 10,
+    backgroundColor: COLORS.primaryGreen, 
+  },
+  headerImageBackground: {
+    width: '100%',
+    minHeight: 180, 
+  },
+  headerOverlay: {
     flex: 1,
-  },
-  overlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0, 0, 0, 0.12)',
-  },
-  scrollView: {
-    backgroundColor: 'transparent',
-  },
-  scrollContent: {
-    flexGrow: 1,
-    backgroundColor: 'transparent',
-  },
-  header: {
-    paddingHorizontal: 16,
-    paddingTop: 16,
+    backgroundColor: 'rgba(178, 206, 183, 0.45)', 
     paddingBottom: 24,
   },
-  headerRow: {
+  headerSafeArea: {
+    paddingHorizontal: 20,
+    paddingTop: 10,
+  },
+  headerContent: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'flex-start',
+    alignItems: 'center',
+    marginTop: 10,
   },
-  headerTextBlock: {
-    flex: 1,
-    paddingRight: 12,
+  headerSubText: {
+    fontSize: 14,
+    color: 'rgba(0, 0, 0, 0.95)',
+    marginTop: 2,
+    fontWeight: '600',
   },
-  headerButtonsRow: {
+  headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 12,
   },
-  languageToggleHeaderButton: {
+  languagePill: {
+    backgroundColor: 'rgba(255,255,255,0.25)',
     paddingHorizontal: 12,
     paddingVertical: 6,
-    borderRadius: 17,
-    backgroundColor: '#F97316',
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: '#EA580C',
+    borderColor: 'rgba(255,255,255,0.4)',
   },
-  languageToggleHeaderText: {
-    fontSize: 12,
+  languageText: {
+    color: COLORS.black,
     fontWeight: '700',
-    color: '#FFFFFF',
+    fontSize: 12,
   },
-  helpButton: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: '#111827',
+  iconCircle: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: COLORS.white,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: '#1F2937',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 4,
+    elevation: 2,
   },
-  helpButtonText: {
-    color: '#FFFFFF',
-    fontSize: 18,
-    fontWeight: '900',
-    marginTop: -1,
+  scrollView: {
+    flex: 1,
+    marginTop: -15, 
+    zIndex: 1,
   },
-  errorBanner: {
-    marginHorizontal: 16,
-    marginBottom: 12,
-    padding: 12,
-    borderRadius: 12,
-    backgroundColor: '#FEF2F2',
-    borderWidth: 1,
-    borderColor: '#FCA5A5',
+  scrollContent: {
+    paddingTop: 28,
+    paddingBottom: 40,
   },
-  errorBannerTitle: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: '#991B1B',
-    marginBottom: 4,
-  },
-  errorBannerText: {
-    fontSize: 12,
-    color: '#991B1B',
-  },
-  greeting: {
-    fontSize: 28,
-    fontWeight: '700',
-    color: '#333333',
-    marginBottom: 4,
-  },
-  subText: {
-    fontSize: 14,
-    color: '#666666',
-  },
-  section: {
-    marginBottom: 24,
-    paddingHorizontal: 16,
+  sectionContainer: {
+    marginBottom: 28,
   },
   sectionTitle: {
     fontSize: 16,
     fontWeight: '700',
-    color: '#333333',
-    marginBottom: 12,
+    color: COLORS.darkText,
+    marginBottom: 0, 
   },
-  horizontalScroll: {
-    marginHorizontal: -16,
-  },
-  horizontalScrollContent: {
-    paddingHorizontal: 16,
-    paddingRight: 16,
-  },
-  timeSlotCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    marginRight: 12,
-    borderWidth: 1,
-    borderColor: '#E5E5E5',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
-    minWidth: 160,
-    alignItems: 'center',
-  },
-  timeSlotCardSelected: {
-    backgroundColor: '#3B82F6', // Bright blue for selected
-    borderColor: '#3B82F6',
-  },
-  timeSlotText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#000000ff',
-  },
-  timeSlotTextSelected: {
-    color: '#FFFFFF',
-  },
-  apartmentCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    paddingVertical: 16,
+  horizontalList: {
     paddingHorizontal: 20,
-    marginRight: 12,
-    borderWidth: 2,
-    borderColor: '#E5E5E5',
-    minWidth: 160,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
+    paddingRight: 10,
   },
-  apartmentCardSelected: {
-    backgroundColor: '#3B82F6', // Bright blue for selected
-    borderColor: '#3B82F6',
-  },
-  apartmentName: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#333333',
-    marginBottom: 4,
-  },
-  apartmentNameSelected: {
-    color: '#FFFFFF',
-  },
-  apartmentCity: {
-    fontSize: 12,
-    color: '#666666',
-    marginBottom: 4,
-  },
-  apartmentCitySelected: {
-    color: '#FFFFFF', // White text when selected (Spotify-inspired)
-    opacity: 0.9,
-  },
-  loadingContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 20,
-  },
-  loadingText: {
-    marginLeft: 8,
-    fontSize: 14,
-    color: '#666666',
-  },
-  emptyContainer: {
-    paddingVertical: 20,
-    alignItems: 'center',
-  },
-  emptyText: {
-    fontSize: 14,
-    color: '#808080',
-  },
-  statsContainer: {
-    paddingHorizontal: 16,
-    paddingBottom: 24,
-  },
-  statsRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 12,
-  },
-  statCard: {
-    flex: 1,
-    marginHorizontal: 4,
-    borderRadius: 16,
-    paddingVertical: 20,
-    paddingHorizontal: 16,
-    backgroundColor: '#FFFFFF',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  statCardOrange: {
-    backgroundColor: '#FF6B35',
-  },
-  statCardGreen: {
-    backgroundColor: '#10B981',
-  },
-  statCardYellow: {
-    backgroundColor: '#F59E0B',
-  },
-  statCardBlue: {
-    backgroundColor: '#3B82F6',
-  },
-  statCardIndigo: {
-    backgroundColor: '#4F46E5',
-  },
-  statCardDark: {
-    backgroundColor: '#F3F4F6',
-    borderWidth: 1,
-    borderColor: '#E5E5E5',
-  },
-  statTextLight: {
-    color: '#FFFFFF',
-  },
-  statLabel: {
-    fontSize: 13,
-    color: '#090909ff',
-    marginBottom: 8,
-  },
-  statValue: {
-    fontSize: 24,
-    fontWeight: '800',
-    color: '#000000ff',
-  },
-  statSubValue: {
-    marginTop: 6,
-    fontSize: 12,
-    fontWeight: '700',
-    opacity: 0.9,
-  },
-  footer: {
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 24,
-  },
-  footerLinksRow: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-  },
-  footerLinkText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#4B5563',
-  },
-  footerSeparator: {
-    marginHorizontal: 10,
-    fontSize: 12,
-    fontWeight: '900',
-    color: '#9CA3AF',
-  },
-  languageButtonContainer: {
-    marginTop: 12,
-    alignItems: 'center',
-  },
-  languageButton: {
-    backgroundColor: '#F97316',
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 20,
-    borderWidth: 2,
-    borderColor: '#EA580C',
-  },
-  languageButtonText: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: '#FFFFFF',
-    textAlign: 'center',
-  },
-  modalOverlay2: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.55)',
-    justifyContent: 'center',
-    padding: 16,
-  },
-  modalCard2: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: '#E5E7EB',
-  },
-  modalTitle2: {
-    fontSize: 16,
-    fontWeight: '900',
-    color: '#111827',
-  },
-  modalBody2: {
-    marginTop: 8,
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#374151',
-    lineHeight: 19,
-  },
-  modalProgressRow: {
-    marginTop: 14,
-  },
-  modalProgressText: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: '#6B7280',
-  },
-  modalActionsRow: {
-    marginTop: 16,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-  modalSecondaryBtn: {
-    flex: 1,
+  chip: {
+    backgroundColor: COLORS.white,
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+    borderRadius: 25, 
     marginRight: 10,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
-    borderRadius: 12,
-    paddingVertical: 12,
-    alignItems: 'center',
+    borderColor: '#E0E0E0',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 2,
+    elevation: 1,
   },
-  modalSecondaryText: {
-    fontWeight: '800',
-    color: '#111827',
+  chipActive: {
+    backgroundColor: COLORS.primaryGreen,
+    borderColor: COLORS.primaryGreen,
   },
-  modalPrimaryBtn: {
-    flex: 1,
-    backgroundColor: '#3B82F6',
-    borderRadius: 12,
-    paddingVertical: 12,
-    alignItems: 'center',
-  },
-  modalPrimaryText: {
-    fontWeight: '900',
-    color: '#FFFFFF',
-  },
-  legalCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: '#E5E7EB',
-    maxHeight: '85%',
-  },
-  legalHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  legalTitleText: {
-    flex: 1,
-    fontSize: 15,
-    fontWeight: '900',
-    color: '#111827',
-    paddingRight: 12,
-  },
-  legalCloseText: {
-    fontSize: 13,
-    fontWeight: '900',
-    color: '#3B82F6',
-  },
-  legalLoadingRow: {
-    marginTop: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  legalLoadingText: {
-    marginLeft: 8,
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#6B7280',
-  },
-  legalErrorText: {
-    marginTop: 14,
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#991B1B',
-  },
-  legalBodyScroll: {
-    marginTop: 12,
-  },
-  legalBodyContent: {
-    paddingBottom: 10,
-  },
-  legalBodyText: {
+  chipText: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#374151',
-    lineHeight: 19,
+    color: COLORS.softGrey,
   },
+  chipTextActive: {
+    color: COLORS.white,
+    fontWeight: '700',
+  },
+  apartmentCard: {
+    backgroundColor: COLORS.white,
+    borderRadius: 20,
+    padding: 14,
+    marginRight: 12,
+    width: 110,
+    height: 105,
+    justifyContent: 'space-between',
+    shadowColor: COLORS.cardShadow,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.1,
+    shadowRadius: 6,
+    elevation: 3,
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
+  apartmentCardActive: {
+    backgroundColor: COLORS.white,
+    borderWidth: 1.5,
+    borderColor: COLORS.primaryGreen,
+  },
+  apartmentIconBox: {
+    width: 38,
+    height: 38,
+    borderRadius: 14,
+    backgroundColor: '#F1F8E9', 
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  apartmentIconBoxActive: {
+    backgroundColor: COLORS.primaryGreen,
+  },
+  apartmentName: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.darkText,
+    marginTop: 8,
+  },
+  apartmentNameActive: {
+    color: COLORS.primaryGreen,
+  },
+  apartmentCount: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: COLORS.darkText,
+  },
+  apartmentCountActive: {
+    color: COLORS.primaryGreen,
+  },
+  gridContainer: {
+    paddingHorizontal: 20,
+    marginBottom: 20,
+  },
+  row: {
+    flexDirection: 'row',
+    gap: 14, 
+    marginBottom: 14,
+  },
+  rowCentered: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  card: {
+    flex: 1,
+    backgroundColor: COLORS.white,
+    borderRadius: 24, 
+    padding: 18,
+    minHeight: 140,
+    justifyContent: 'space-between',
+    shadowColor: COLORS.cardShadow,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.1,
+    shadowRadius: 12,
+    elevation: 4,
+  },
+  fullWidthCard: {
+    minHeight: 85,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 4,
+  },
+  cardGreen: {
+    backgroundColor: COLORS.primaryGreen,
+  },
+  cardOrange: {
+    backgroundColor: COLORS.carrotOrange,
+  },
+  cardHeader: {
+    alignItems: 'flex-start',
+  },
+  iconCircleWhite: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: COLORS.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 14,
+  },
+  cardValue: {
+    fontSize: 26,
+    fontWeight: '800',
+    color: COLORS.darkText,
+    marginTop: 8,
+  },
+  cardValueWhite: {
+    fontSize: 26,
+    fontWeight: '800',
+    color: COLORS.white,
+    marginTop: 8,
+    marginLeft: 4,
+  },
+  cardLabel: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#757575',
+  },
+  cardLabelWhite: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: 'rgba(255,255,255,0.95)',
+  },
+  cardArrow: {
+    position: 'absolute',
+    bottom: 18,
+    right: 18,
+  },
+  cardSubText: {
+    fontSize: 12,
+    color: '#9E9E9E',
+    marginTop: 2,
+  },
+  ratingBox: {
+    backgroundColor: COLORS.carrotOrange,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  ratingText: {
+    color: COLORS.white,
+    fontWeight: '800',
+    fontSize: 13,
+  },
+  
+  // --- PACKING BANNER ---
+  packingBanner: {
+    backgroundColor: COLORS.darkGreen, 
+    borderRadius: 20,
+    marginBottom: 24, 
+    overflow: 'hidden',
+    elevation: 6,
+    shadowColor: COLORS.cardShadow,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.2,
+    shadowRadius: 8,
+  },
+  packingBannerContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 18,
+  },
+  packingIconCircle: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: 'rgba(255,255,255,0.15)', 
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  packingTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: COLORS.white,
+    marginBottom: 2,
+  },
+  packingSubtitle: {
+    fontSize: 13,
+    color: 'rgba(255,255,255,0.85)',
+    fontWeight: '500',
+  },
+
+  footer: {
+    alignItems: 'center',
+    paddingVertical: 20,
+  },
+  footerLinks: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  footerLink: {
+    color: '#000000ff',
+    fontWeight: '600',
+    fontSize: 16,
+  },
+  footerDot: {
+    color: '#000000ff',
+    marginHorizontal: 10,
+  },
+  footerLogo: {
+    marginTop: -10,
+    width: 200,
+    height: 150,
+    opacity: 0.9,
+  },
+  errorBanner: {
+    flexDirection: 'row',
+    marginHorizontal: 20,
+    marginBottom: 20,
+    backgroundColor: '#FFEBEE',
+    padding: 14,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#FFCDD2',
+  },
+  errorBannerTitle: {
+    color: '#D32F2F',
+    fontWeight: '700',
+    fontSize: 13,
+  },
+  errorBannerText: {
+    color: '#B71C1C',
+    fontSize: 12,
+    marginTop: 2,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  modalContent: {
+    width: '100%',
+    backgroundColor: COLORS.white,
+    borderRadius: 28,
+    padding: 24,
+    alignItems: 'center',
+  },
+  modalHeaderDecor: {
+    width: 40,
+    height: 5,
+    backgroundColor: '#F5F5F5',
+    borderRadius: 3,
+    marginBottom: 20,
+  },
+  modalTitle: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: COLORS.darkText,
+    textAlign: 'center',
+    marginBottom: 10,
+  },
+  modalBody: {
+    fontSize: 15,
+    color: '#757575',
+    textAlign: 'center',
+    lineHeight: 22,
+    marginBottom: 24,
+  },
+  modalProgressContainer: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 28,
+  },
+  progressDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#E0E0E0',
+  },
+  progressDotActive: {
+    backgroundColor: COLORS.carrotOrange,
+    width: 24,
+  },
+  modalActions: {
+    flexDirection: 'row',
+    width: '100%',
+    gap: 12,
+  },
+  btnSecondary: {
+    flex: 1,
+    paddingVertical: 14,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#EEEEEE',
+    alignItems: 'center',
+    backgroundColor: COLORS.white,
+  },
+  btnSecondaryText: {
+    fontWeight: '700',
+    color: '#757575',
+  },
+  btnPrimary: {
+    flex: 1,
+    paddingVertical: 14,
+    borderRadius: 16,
+    backgroundColor: COLORS.carrotOrange,
+    alignItems: 'center',
+    shadowColor: COLORS.carrotOrange,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  btnPrimaryText: {
+    fontWeight: '800',
+    color: COLORS.white,
+  },
+  logodashboard: {
+    width: 90,
+    height: 100,
+  }
 });

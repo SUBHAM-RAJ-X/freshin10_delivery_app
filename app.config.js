@@ -15,12 +15,14 @@ module.exports = {
       supportsTablet: true,
     },
     android: {
+      package: 'com.fresh.app',
       adaptiveIcon: {
         backgroundColor: '#E6F4FE',
         foregroundImage: './app/assets/images/android-icon-foreground.png',
         backgroundImage: './app/assets/images/android-icon-background.png',
         monochromeImage: './app/assets/images/android-icon-monochrome.png',
       },
+      googleServicesFile: './google-services .json',
       edgeToEdgeEnabled: true,
       predictiveBackGestureEnabled: false,
     },
@@ -48,6 +50,9 @@ module.exports = {
       reactCompiler: true,
     },
     extra: {
+      eas: {
+        projectId: '082a4bef-8053-4814-9b78-334cd9772da6',
+      },
       supabaseUrl: process.env.EXPO_PUBLIC_SUPABASE_URL,
       supabaseAnonKey: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY,
     },

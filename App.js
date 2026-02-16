@@ -7,6 +7,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { LanguageProvider } from './app/contexts/LanguageContext';
 import AppNavigator from './app/navigation/AppNavigator';
 
+
 if (typeof __DEV__ !== 'undefined' && __DEV__) {
   try {
     const rejectionTracking = require('promise/setimmediate/rejection-tracking');
@@ -57,13 +58,13 @@ export default function App() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <ErrorBoundary>
-        <LanguageProvider>
-          <SafeAreaProvider>
+        <SafeAreaProvider>
+          <LanguageProvider>
             <NavigationContainer>
               <AppNavigator />
             </NavigationContainer>
-          </SafeAreaProvider>
-        </LanguageProvider>
+          </LanguageProvider>
+        </SafeAreaProvider>
       </ErrorBoundary>
     </GestureHandlerRootView>
   );

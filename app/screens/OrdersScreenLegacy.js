@@ -881,10 +881,16 @@ export default function OrdersScreen() {
     };
 
     // Handler for SlideToConfirm component - updates order status to PAID and DELIVERED
+    // Handler for SlideToConfirm component - updates order status to PAID and DELIVERED
     const handleSlideToConfirmPayment = async () => {
       if (!selectedPaymentMethod || !pendingOrderId) return;
 
     try {
+      // --- FIX: Map UI values to Database Constraints ---
+      // DB accepts: 'cash-on-delivery', 'upi' (Lowercase)
+      // UI uses: 'cash', 'upi'
+      const dbPaymentMethod = selectedPaymentMethod === 'cash' ? 'cash-on-delivery' : 'upi';
+
       // Update order status to DELIVERED with payment information
       // Note: updateDeliveryStatus signature is (orderId, status, additionalData)
       const updateResult = await updateDeliveryStatus(
@@ -892,9 +898,9 @@ export default function OrdersScreen() {
         'delivered',
         {
           payment_status: 'PAID',
-          payment_method: selectedPaymentMethod.toUpperCase(),
+          payment_method: dbPaymentMethod, // ✅ FIXED: Sends 'cash-on-delivery' or 'upi'
           notes: JSON.stringify({
-            payment_method: selectedPaymentMethod.toUpperCase(),
+            payment_method: dbPaymentMethod,
             payment_status: 'PAID',
             paid_at: new Date().toISOString(),
           }),

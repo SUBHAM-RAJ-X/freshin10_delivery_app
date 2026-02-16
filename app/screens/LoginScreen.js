@@ -3,11 +3,16 @@ import { useState } from 'react';
 import {
   Image,
   ImageBackground,
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
   StatusBar,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
+  TouchableWithoutFeedback,
   View
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -18,7 +23,6 @@ export default function LoginScreen() {
   const { t, toggleLanguage, isKannada } = useLanguage();
 
   const [phone, setPhone] = useState('');
-  // 'step' can be either 'phone' or 'otp' – keep it as a simple string in JS.
   const [step, setStep] = useState('phone');
   const [otp, setOtp] = useState('');
   const [error, setError] = useState('');
@@ -30,7 +34,6 @@ export default function LoginScreen() {
       return;
     }
     setError('');
-    // Demo: pretend OTP is sent and move to OTP step.
     setStep('otp');
   };
 
@@ -47,18 +50,15 @@ export default function LoginScreen() {
       return;
     }
     
-    // Check if OTP matches (demo: 123456)
     if (enteredOtp !== '123456') {
       setError(`Invalid OTP. ${t('enterOtp', 'labels')}: 123456`);
-      setOtp(''); // Clear the input
+      setOtp(''); 
       return;
     }
     
-    // Clear any errors and set loading state
     setError('');
     setIsVerifying(true);
     
-    // Navigate to dashboard after successful OTP verification
     setTimeout(() => {
       setIsVerifying(false);
       navigation.reset({
@@ -70,107 +70,122 @@ export default function LoginScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="dark-content" />
-      <ImageBackground
-        source={require('../assets/images/login_page_background_banner.png')}
-        style={styles.background}
-        resizeMode="cover"
-      >
-        <View style={styles.overlay} />
-        <View style={styles.container}>
-          {/* Background color blocks */}
+      <StatusBar barStyle="dark-content" backgroundColor="transparent" translucent />
 
-          {/* Content card */}
-          <View style={styles.card}>
-    {/* NEW: Wrapper View to put images in a row */}
-    <View style={styles.logoRow}>
-        <Image
-          source={require('../../app/assets/images/Joint_logo.png')}
-          style={styles.logoImage}
-          resizeMode="contain"
-        />
-        
-    </View>
-            <View style={styles.poweredByContainer}>
-              
-              <Text style={styles.poweredByText}>
-                Powered by YugaYatra Retail ( OPC ) Private Limited
-              </Text>
-            </View>
-            <Text style={styles.title}>Delivery Partner Login</Text>
-            <Text style={styles.subtitle}>
-             
-            </Text>
-
-            {/* Language Toggle Button */}
-            <View style={styles.languageToggleContainer}>
-              <TouchableOpacity 
-                style={styles.languageToggle} 
-                onPress={toggleLanguage} 
-                activeOpacity={0.8}
+      <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.container}
+        >
+          <ScrollView
+            contentContainerStyle={styles.scrollContent}
+            showsVerticalScrollIndicator={false}
+            bounces={false}
+          >
+            <View style={styles.shell}>
+              <ImageBackground
+                source={require('./../../app/assets/images/login_page_background_image.jpeg')}
+                style={styles.headerImage}
+                imageStyle={styles.headerImageInner}
+                resizeMode="cover"
               >
-                <Text style={styles.languageToggleText}>
-                  {isKannada ? 'English' : 'ಕನ್ನಡ'}
-                </Text>
-              </TouchableOpacity>
+                <View style={styles.headerOverlay}>
+                  <View style={styles.brandBlock}>
+                    <Image
+                      source={require('../../app/assets/images/freshin10_logo-bg_removed.png')}
+                      style={styles.brandLogo}
+                      resizeMode="contain"
+                    />
+                  </View>
+
+                  <TouchableOpacity
+                    onPress={toggleLanguage}
+                    activeOpacity={0.85}
+                    style={styles.headerLangPill}
+                  >
+                    <Text style={styles.headerLangText}>EN</Text>
+                  </TouchableOpacity>
+                </View>
+              </ImageBackground>
+
+              <View style={styles.card}>
+                <Text style={styles.title}>{t('deliveryPartnerLoginTitle', 'labels')}</Text>
+
+                <View style={styles.languageToggle}>
+                  <TouchableOpacity onPress={toggleLanguage} activeOpacity={0.8}>
+                    <Text style={[styles.langOption, !isKannada && styles.langOptionActive]}>English</Text>
+                  </TouchableOpacity>
+                  <View style={styles.langDividerDot} />
+                  <TouchableOpacity onPress={toggleLanguage} activeOpacity={0.8}>
+                    <Text style={[styles.langOption, isKannada && styles.langOptionActive]}>ಕನ್ನಡ</Text>
+                  </TouchableOpacity>
+                </View>
+
+                <View style={styles.phonePill}>
+                  <Text style={styles.countryCode}>+91</Text>
+                  <View style={styles.verticalDivider} />
+                  <TextInput
+                    style={styles.phoneInput}
+                    placeholder={t('enterYourPhoneNumber', 'labels')}
+                    placeholderTextColor="#8A8F98"
+                    keyboardType="phone-pad"
+                    value={phone}
+                    onChangeText={setPhone}
+                    maxLength={10}
+                  />
+                </View>
+
+                {step === 'otp' && (
+                  <View style={[styles.phonePill, styles.otpPill]}>
+                    <Text style={styles.countryCode}>OTP</Text>
+                    <View style={styles.verticalDivider} />
+                    <TextInput
+                      style={styles.phoneInput}
+                      placeholder={t('enter6DigitOtp', 'labels')}
+                      placeholderTextColor="#8A8F98"
+                      keyboardType="number-pad"
+                      maxLength={6}
+                      value={otp}
+                      onChangeText={setOtp}
+                    />
+                  </View>
+                )}
+
+                {error ? <Text style={styles.errorText}>{error}</Text> : null}
+
+                <TouchableOpacity
+                  style={[
+                    styles.primaryButton,
+                    (step === 'otp' && !otp.trim()) && styles.primaryButtonDisabled,
+                    isVerifying && styles.primaryButtonDisabled,
+                  ]}
+                  onPress={step === 'phone' ? handleSendOtp : handleVerifyOtp}
+                  disabled={(step === 'otp' && !otp.trim()) || isVerifying}
+                  activeOpacity={0.85}
+                >
+                  <Text style={styles.primaryButtonText}>
+                    {isVerifying
+                      ? t('verifying', 'messages')
+                      : step === 'phone'
+                        ? t('sendOtp', 'buttons')
+                        : t('login', 'labels')}
+                  </Text>
+                </TouchableOpacity>
+
+                {step === 'otp' && (
+                  <Text style={styles.helperText}>
+                    Demo OTP: <Text style={styles.helperTextStrong}>123456</Text>
+                  </Text>
+                )}
+
+                <View style={styles.poweredPill}>
+                  <Text style={styles.poweredText}>{t('poweredBy', 'labels')}</Text>
+                </View>
+              </View>
             </View>
-
-            
-
-            <Text style={styles.label}>{t('phone', 'labels')}</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="+91 98765 43210"
-              placeholderTextColor="#a0a8b4ff"
-              keyboardType="phone-pad"
-              value={phone}
-              onChangeText={setPhone}
-            />
-
-            {step === 'otp' && (
-              <>
-                <Text style={styles.label}>{t('enterOtp', 'labels')} (demo: 123456)</Text>
-                <TextInput
-                  style={styles.input}
-                  placeholder="6-digit code"
-                  placeholderTextColor="#9CA3AF"
-                  keyboardType="number-pad"
-                  maxLength={6}
-                  value={otp}
-                  onChangeText={setOtp}
-                />
-              </>
-            )}
-
-            {error ? <Text style={styles.errorText}>{error}</Text> : null}
-
-            <TouchableOpacity
-              style={[
-                styles.primaryButton,
-                (step === 'otp' && !otp.trim()) && styles.primaryButtonDisabled,
-                isVerifying && styles.primaryButtonDisabled,
-              ]}
-              onPress={step === 'phone' ? handleSendOtp : handleVerifyOtp}
-              disabled={(step === 'otp' && !otp.trim()) || isVerifying}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.primaryButtonText}>
-                {isVerifying
-                  ? 'Verifying...'
-                  : step === 'phone'
-                    ? t('sendOtp', 'buttons')
-                    : `${t('verifyOtp', 'buttons')} & Continue`}
-              </Text>
-            </TouchableOpacity>
-
-            
-
-            <Text style={styles.helperText}>
-              This is a demo flow. Use OTP <Text style={{ fontWeight: '700' }}>123456</Text> to sign in.
-            </Text>
-          </View>
-        </View>
-      </ImageBackground>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </TouchableWithoutFeedback>
     </SafeAreaView>
   );
 }
@@ -178,168 +193,211 @@ export default function LoginScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: 'transparent',
+    backgroundColor: '#EAF6EE',
   },
-  background: {
-    flex: 1,
-  },
-  overlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0, 0, 0, 0.25)',
-  },
+
   container: {
     flex: 1,
-    justifyContent: 'center',
+  },
+  scrollContent: {
+    flexGrow: 1,
+    paddingHorizontal: 18,
+    paddingVertical: 18,
     alignItems: 'center',
-    paddingVertical: 24,
+    justifyContent: 'center',
   },
-  card: {
-    width: '88%',
+  shell: {
+    width: '100%',
     maxWidth: 420,
-    borderRadius: 24,
-    paddingVertical: 28,
-    paddingHorizontal: 24,
-    backgroundColor: 'rgba(255, 255, 255, 1)',
-    shadowColor: '#000',
-    shadowOpacity: 0.15,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 60},
+    borderRadius: 28,
+    backgroundColor: '#F6FAF6',
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(17,17,17,0.08)',
     elevation: 8,
-    
-},
-  logoImage: {
-  width: 300, 
-  height: 200,
-  resizeMode: 'contain',
-  alignSelf: 'center',
-},
-  logoYuga: {
-    width: 110,
-    height: 110,
-    alignSelf: 'right',
-    marginBottom: 10,
+    shadowColor: '#000',
+    shadowOpacity: 0.08,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 10 },
   },
-  logoText: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: '#16A34A', // green accent
-    marginBottom: 8,
+  headerImage: {
+    width: '100%',
+    height: 230,
+    justifyContent: 'flex-start',
   },
-  title: {
-    fontSize: 22,
-    fontWeight: '500',
-    color: '#000000ff',
-    textAlign:'center',
+
+  headerImageInner: {
+    width: '100%',
+    height: '100%',
   },
-  subtitle: {
-    marginTop: 4,
-    fontSize: 14,
-    color: '#4B5563',
-    selfAlign:'Center',
-  },
-  badgeRow: {
+  headerOverlay: {
     flexDirection: 'row',
-    marginTop: 16,
-    marginBottom: 8,
-    gap: 8,
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    paddingHorizontal: 18,
+    paddingTop: 18,
   },
-  badge: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-    fontSize: 12,
-    fontWeight: '600',
+  brandBlock: {
+    width: 150,
+    height: 70,
+    justifyContent: 'center',
+  },
+  brandLogo: {
+    width: '100%',
+    height: '100%',
+  },
+  headerLangPill: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    elevation: 6,
+    shadowColor: '#000',
+    shadowOpacity: 0.12,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 6 },
+  },
+  headerLangText: {
+    fontSize: 16,
+    fontWeight: '700',
     color: '#111827',
   },
-  badgeYellow: {
-    backgroundColor: '#FDE68A',
+  card: {
+    width: '100%',
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 22,
+    paddingTop: 26,
+    paddingBottom: 20,
+    borderTopLeftRadius: 36,
+    borderTopRightRadius: 36,
+    borderBottomLeftRadius: 24,
+    borderBottomRightRadius: 24,
   },
-  badgeGreen: {
-    backgroundColor: '#BBF7D0',
-  },
-  label: {
-    marginTop: 16,
-    fontSize: 20,
-    fontWeight: '400',
-    color: '#070707ff',
-    alignSelf: 'center',
-  },
-  languageToggleContainer: {
-    alignItems: 'center',
-    marginTop: 12,
-    marginBottom: 12,
+  title: {
+    fontSize: 28,
+    fontWeight: '800',
+    color: '#111111',
+    textAlign: 'center',
+    marginBottom: 14,
   },
   languageToggle: {
-    paddingHorizontal: 20,
-    paddingVertical: 8,
-    borderRadius: 20,
-    backgroundColor: '#F97316',
-    borderWidth: 1,
-    borderColor: '#EA580C',
-  },
-  languageToggleText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
-  logoRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center', // <--- This forces both to hang from the top line
-    width: '100%',
-    marginBottom: 0,
-},
-  input: {
-    marginTop: 6,
-    borderRadius: 999,
+    alignItems: 'center',
+    alignSelf: 'center',
+    marginBottom: 22,
+    backgroundColor: '#EFEFE8',
+    paddingHorizontal: 18,
+    paddingVertical: 9,
+    borderRadius: 22,
     borderWidth: 1,
-    borderColor: '#D1D5DB',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
+    borderColor: 'rgba(17,17,17,0.06)',
+  },
+
+  langOption: {
+    fontSize: 16,
+    color: '#8B8F97',
+    fontWeight: '600',
+  },
+  langOptionActive: {
+    color: '#2B2B2B',
+    fontWeight: '800',
+    textDecorationLine: 'underline',
+  },
+  langDividerDot: {
+    width: 1,
+    height: 18,
+    backgroundColor: 'rgba(17,17,17,0.28)',
+    marginHorizontal: 16,
+  },
+  phonePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 40,
+    paddingHorizontal: 18,
+    paddingVertical: 6,
+    width: '100%',
+    minHeight: 56,
+    borderWidth: 1,
+    borderColor: 'rgba(17,17,17,0.10)',
+  },
+
+  otpPill: {
+    marginTop: 14,
+  },
+  countryCode: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#111111',
+    width: 48,
+    textAlign: 'left',
+    paddingLeft: 2,
+  },
+  verticalDivider: {
+    width: 1,
+    height: 24,
+    backgroundColor: 'rgba(17,17,17,0.22)',
+    marginHorizontal: 12,
+  },
+
+  phoneInput: {
+    flex: 1,
+    paddingVertical: 12,
     fontSize: 16,
     color: '#111827',
   },
   primaryButton: {
-    marginTop: 18,
-    backgroundColor: '#16A34A',
-    borderRadius: 999,
-    paddingVertical: 12,
+    marginTop: 20,
+    backgroundColor: '#49B35C',
+    borderRadius: 40,
+    width: '100%',
+    paddingVertical: 18,
     alignItems: 'center',
+    elevation: 6,
+    shadowColor: '#000',
+    shadowOpacity: 0.12,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 8 },
   },
   primaryButtonDisabled: {
-    backgroundColor: '#9CA3AF',
-    opacity: 0.6,
+    backgroundColor: '#D1D5DB',
+    shadowOpacity: 0,
+    elevation: 0,
   },
   primaryButtonText: {
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  helperText: {
-    marginTop: 8,
-    fontSize: 12,
-    color: '#6B7280',
-  },
-  poweredByContainer: {
-    marginTop: 1,
-    alignItems: 'center',
-  },
-  poweredByLogo: {
-    width: 120,
-    height: 100,
-     // <--- This moves it to the right
-},
-  poweredByText: {
-    marginTop: 6,
-    fontSize: 11,
-    color: '#6B7280',
-    fontWeight: '700',
-    textAlign: 'center',
+    color: '#fff',
+    fontSize: 18,
+    fontWeight: '800',
   },
   errorText: {
-    marginTop: 8,
-    fontSize: 12,
-    color: '#B91C1C',
+    marginTop: 10,
+    color: '#DC2626',
+    fontSize: 13,
     fontWeight: '600',
+  },
+  helperText: {
+    marginTop: 15,
+    color: '#6B7280',
+    fontSize: 14,
+  },
+  helperTextStrong: {
+    fontWeight: '800',
+    color: '#111111',
+  },
+  poweredPill: {
+    marginTop: 18,
+    backgroundColor: '#F5EACF',
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 24,
+    alignItems: 'center',
+  },
+  poweredText: {
+    fontSize: 14,
+    color: '#2E2F33',
+    fontWeight: '600',
+    textAlign: 'center',
   },
 });

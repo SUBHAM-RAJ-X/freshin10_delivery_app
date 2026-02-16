@@ -1,4 +1,4 @@
-import { useNavigation, useRoute } from '@react-navigation/native';
+﻿import { useNavigation, useRoute } from '@react-navigation/native';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
@@ -6,6 +6,7 @@ import {
   Animated,
   Clipboard,
   FlatList,
+  Image,
   LayoutAnimation,
   Modal,
   Platform,
@@ -24,8 +25,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   fetchApartmentComplexes,
   fetchOrders,
-  markOrderDelivered,
-  PARTNER_ID,
+  markOrderDelivered
 } from '../services/deliveryService';
 
 import { useLanguage } from '../contexts/LanguageContext';
@@ -39,7 +39,6 @@ const TIME_SLOTS = [
   '08:00 AM - 10:00 AM',
   '10:00 AM - 12:00 PM',
   '12:00 PM - 02:00 PM',
-  '02:00 PM - 04:00 PM',
   '04:00 PM - 06:00 PM',
 ];
 
@@ -57,10 +56,64 @@ const normalizeAddress = (addresses) => {
   return addresses;
 };
 
-const matchesTimeSlot = (slotValue, selectedSlot) => {
-  if (!selectedSlot) return true;
-  if (!slotValue) return false;
-  return String(slotValue).trim().toLowerCase() === String(selectedSlot).trim().toLowerCase();
+// Defensive address mapping for production schema
+const getOrderAddress = (order) => {
+  // Handle both old and new data structures
+  if (!order) return null;
+  
+  // Try new structure first (from explicit join)
+  const normalized = normalizeAddress(order.addresses);
+  if (normalized) return normalized;
+  
+  // Fallback to delivery_address JSONB column if join failed
+  if (order.delivery_address) return order.delivery_address;
+
+  // Fallback to old structure
+  if (order.address) {
+    return order.address;
+  }
+
+  return null;
+};
+
+const getFlatNumber = (address) => {
+  if (!address) return null;
+  const v = address?.house_no ?? address?.room_number ?? null;
+  if (v == null) return null;
+  const s = String(v).trim();
+  return s ? s : null;
+};
+
+// --- FIXED: Robust Time Slot Matching (Syncs with Dashboard) ---
+const matchesTimeSlot = (deliverySlot, timeSlot) => {
+  try {
+    if (!timeSlot) return true; // No filter selected
+    if (!deliverySlot) return false;
+
+    const dbValue = String(deliverySlot).trim();
+    const uiValue = String(timeSlot).trim();
+
+    // 1. Database: "Morning 8-12" matches UI: "08:00 AM - 10:00 AM" OR "10:00 AM - 12:00 PM"
+    if (dbValue === 'Morning 8-12') {
+      return uiValue === '08:00 AM - 10:00 AM' || uiValue === '10:00 AM - 12:00 PM';
+    }
+
+    // 2. Database: "Afternoon 12-4" matches UI: "12:00 PM - 02:00 PM" OR "02:00 PM - 04:00 PM"
+    if (dbValue === 'Afternoon 12-4') {
+      return uiValue === '12:00 PM - 02:00 PM' || uiValue === '02:00 PM - 04:00 PM';
+    }
+
+    // 3. Database: "Evening 4-8" matches UI: "04:00 PM - 06:00 PM" OR "06:00 PM - 08:00 PM"
+    if (dbValue === 'Evening 4-8') {
+      return uiValue === '04:00 PM - 06:00 PM' || uiValue === '06:00 PM - 08:00 PM';
+    }
+
+    // 4. Fallback: Exact match
+    return dbValue.toLowerCase() === uiValue.toLowerCase();
+  } catch (error) {
+    console.error('Error in matchesTimeSlot:', error);
+    return false;
+  }
 };
 
 const safeLower = (v) => (v == null ? '' : String(v).toLowerCase());
@@ -83,16 +136,16 @@ const getOrderRank = (order) => {
 
 const sortTower = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });
 const sortFloor = (a, b) => {
-  if (a === 'unknown' && b === 'unknown') return 0;
-  if (a === 'unknown') return 1;
-  if (b === 'unknown') return -1;
+  if (a === 'na' && b === 'na') return 0;
+  if (a === 'na') return 1;
+  if (b === 'na') return -1;
   return Number(a) - Number(b);
 };
 
 const sortFloorDesc = (a, b) => {
-  if (a === 'unknown' && b === 'unknown') return 0;
-  if (a === 'unknown') return 1;
-  if (b === 'unknown') return -1;
+  if (a === 'na' && b === 'na') return 0;
+  if (a === 'na') return 1;
+  if (b === 'na') return -1;
   return Number(b) - Number(a);
 };
 
@@ -122,6 +175,7 @@ export default function OrdersScreen() {
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const [selectedTower, setSelectedTower] = useState(null);
+  const [selectedFloor, setSelectedFloor] = useState(null);
   
   // Track expanded orders
   const [expandedOrderIds, setExpandedOrderIds] = useState(new Set());
@@ -151,8 +205,10 @@ export default function OrdersScreen() {
 
   const selectedApartment = useMemo(() => {
     if (!selectedApartmentId) return null;
-    return apartmentComplexes.find((c) => c?.complex_id === selectedApartmentId) || null;
-  }, [apartmentComplexes, selectedApartmentId]);
+    // Check if complexes were passed via params (faster) or fallback to state
+    const sourceList = params.apartmentComplexes || apartmentComplexes;
+    return sourceList.find((c) => c?.complex_id === selectedApartmentId) || null;
+  }, [apartmentComplexes, selectedApartmentId, params.apartmentComplexes]);
 
   const loadApartmentComplexes = useCallback(async () => {
     try {
@@ -171,22 +227,16 @@ export default function OrdersScreen() {
       setIsLoading(true);
       setOrdersError(null);
 
-      const today = getTodayDate();
-      const slotToUse = TIME_SLOTS.includes(selectedTimeSlot) ? selectedTimeSlot : selectedTimeSlot;
-
-      console.log('🔄 OrdersScreen: Fetching orders...', {
-        partnerId: PARTNER_ID,
-        deliveryDate: today,
-        deliverySlot: slotToUse,
+      // --- FIX: Fetch ALL Dates (Empty object) to show test data ---
+      const queryParams = {
+        deliverySlot: selectedTimeSlot, // We pass it, but service might do client-side filtering
         apartmentComplexId: selectedApartmentId,
-        filterType,
-      });
+        // deliveryDate: null, // Implicitly null means fetch all
+      };
 
-      const result = await fetchOrders({
-        deliveryDate: today,
-        deliverySlot: slotToUse,
-        apartmentComplexId: selectedApartmentId,
-      });
+      console.log('🔄 OrdersScreen: Fetching orders...', queryParams);
+
+      const result = await fetchOrders(queryParams);
 
       const list = Array.isArray(result) ? result : [];
       console.log(`✅ Orders Found: ${list.length}`);
@@ -199,11 +249,16 @@ export default function OrdersScreen() {
     } finally {
       setIsLoading(false);
     }
-  }, [filterType, getFriendlyErrorMessage, selectedApartmentId, selectedTimeSlot]);
+  }, [getFriendlyErrorMessage, selectedApartmentId, selectedTimeSlot]);
 
   useEffect(() => {
-    loadApartmentComplexes();
-  }, [loadApartmentComplexes]);
+    // If passed via params, use them immediately
+    if (params.apartmentComplexes) {
+        setApartmentComplexes(params.apartmentComplexes);
+    } else {
+        loadApartmentComplexes();
+    }
+  }, [loadApartmentComplexes, params.apartmentComplexes]);
 
   useEffect(() => {
     loadOrders();
@@ -233,13 +288,19 @@ export default function OrdersScreen() {
   }, []);
 
   const filteredOrders = useMemo(() => {
-    let deliveriesToShow = Array.isArray(orders) ? orders : [];
+    if (!Array.isArray(orders)) return [];
+
+    let deliveriesToShow = orders;
 
     if (selectedApartmentId) {
       deliveriesToShow = deliveriesToShow.filter((o) => {
         if (!o) return false;
+        // Check joined address
         const address = normalizeAddress(o?.addresses);
-        const complexId = address?.complex_id ?? null;
+        // Check JSONB address
+        const jsonAddress = o?.delivery_address;
+        
+        const complexId = address?.complex_id || jsonAddress?.complex_id || null;
         return complexId === selectedApartmentId;
       });
     }
@@ -265,20 +326,26 @@ export default function OrdersScreen() {
     }
 
     return deliveriesToShow;
-  }, [apartmentComplexes, filterKey, orders, selectedApartmentId, selectedTimeSlot, selectedApartment]);
+  }, [filterKey, orders, selectedApartmentId, selectedTimeSlot]);
 
   useEffect(() => {
     setSelectedTower(null);
+    setSelectedFloor(null);
     setExpandedOrderIds(new Set()); // Reset expansions on filter change
   }, [selectedApartmentId, selectedTimeSlot, filterKey]);
 
+  useEffect(() => {
+    setSelectedFloor(null);
+  }, [selectedTower]);
+
+  // --- TOWER LOGIC ---
   const availableTowers = useMemo(() => {
     const towerMinRank = new Map();
     const towers = new Set();
 
     for (const order of filteredOrders) {
-      const address = normalizeAddress(order?.addresses);
-      const towerRaw = address?.tower || 'Unknown';
+      const address = getOrderAddress(order); // Use helper that checks both Join and JSON
+      const towerRaw = address?.tower == null ? 'N/A' : address.tower;
       const tower = String(towerRaw);
       towers.add(tower);
 
@@ -301,16 +368,17 @@ export default function OrdersScreen() {
     setSelectedTower(null);
   }, [availableTowers, selectedTower]);
 
+  // --- GROUPING LOGIC (Fixed ReferenceError 'r') ---
   const groupedItems = useMemo(() => {
     const towerMap = new Map();
     const towerMinRank = new Map();
 
     for (const order of filteredOrders) {
-      const address = normalizeAddress(order?.addresses);
-      const towerRaw = address?.tower || 'Unknown';
+      const address = getOrderAddress(order);
+      const towerRaw = address?.tower == null ? 'N/A' : address.tower;
       const tower = String(towerRaw);
       const floorNumber = toNumberOrNull(address?.floor_number);
-      const floor = floorNumber == null ? 'unknown' : floorNumber;
+      const floor = floorNumber == null ? 'na' : floorNumber;
 
       const rank = getOrderRank(order);
 
@@ -341,8 +409,8 @@ export default function OrdersScreen() {
       for (const [floorKey, ordersInFloor] of floorMap.entries()) {
         let minRank = null;
         for (const o of ordersInFloor) {
-          const r = getOrderRank(o);
-          if (minRank == null || r < minRank) minRank = r;
+          const rankVal = getOrderRank(o); // --- RENAMED 'r' to 'rankVal' ---
+          if (minRank == null || rankVal < minRank) minRank = rankVal;
         }
         floorMinRank.set(floorKey, minRank ?? 999);
       }
@@ -351,7 +419,7 @@ export default function OrdersScreen() {
         const aRank = floorMinRank.get(a) ?? 999;
         const bRank = floorMinRank.get(b) ?? 999;
         if (aRank !== bRank) return aRank - bRank;
-        return sortFloor(a, b);
+        return sortFloorDesc(a, b);
       });
 
       for (const floor of floors) {
@@ -363,10 +431,10 @@ export default function OrdersScreen() {
           const bRank = getOrderRank(b);
           if (aRank !== bRank) return aRank - bRank;
 
-          const aAddr = normalizeAddress(a?.addresses);
-          const bAddr = normalizeAddress(b?.addresses);
-          const aFlat = String(aAddr?.room_number || '');
-          const bFlat = String(bAddr?.room_number || '');
+          const aAddr = getOrderAddress(a);
+          const bAddr = getOrderAddress(b);
+          const aFlat = getFlatNumber(aAddr) || '';
+          const bFlat = getFlatNumber(bAddr) || '';
           return aFlat.localeCompare(bFlat, undefined, { numeric: true, sensitivity: 'base' });
         });
 
@@ -385,13 +453,13 @@ export default function OrdersScreen() {
 
     const floorMap = new Map();
     for (const order of filteredOrders) {
-      const address = normalizeAddress(order?.addresses);
-      const towerRaw = address?.tower || 'Unknown';
+      const address = getOrderAddress(order);
+      const towerRaw = address?.tower == null ? 'N/A' : address.tower;
       const tower = String(towerRaw);
       if (tower !== selectedTower) continue;
 
       const floorNumber = toNumberOrNull(address?.floor_number);
-      const floor = floorNumber == null ? 'unknown' : floorNumber;
+      const floor = floorNumber == null ? 'na' : floorNumber;
 
       if (!floorMap.has(floor)) floorMap.set(floor, []);
       floorMap.get(floor).push(order);
@@ -405,21 +473,26 @@ export default function OrdersScreen() {
         const bRank = getOrderRank(b);
         if (aRank !== bRank) return aRank - bRank;
 
-        const aAddr = normalizeAddress(a?.addresses);
-        const bAddr = normalizeAddress(b?.addresses);
-        const aFlat = String(aAddr?.room_number || '');
-        const bFlat = String(bAddr?.room_number || '');
+        const aAddr = getOrderAddress(a);
+        const bAddr = getOrderAddress(b);
+        const aFlat = getFlatNumber(aAddr) || '';
+        const bFlat = getFlatNumber(bAddr) || '';
         return aFlat.localeCompare(bFlat, undefined, { numeric: true, sensitivity: 'base' });
       });
 
       return {
         key: `floor:${floor}`,
         floor,
-        title: floor === 'unknown' ? `${t('floor', 'labels').toUpperCase()} UNKNOWN` : `${t('floor', 'labels').toUpperCase()} ${floor}`,
+        title: floor === 'na' ? 'N/A' : `${t('floor', 'labels').toUpperCase()} ${floor}`,
         data: ordersInFloor,
       };
     });
-  }, [filteredOrders, selectedTower]);
+  }, [filteredOrders, selectedTower, t]);
+
+  const availableFloors = useMemo(() => {
+    if (!Array.isArray(towerFloorSections)) return [];
+    return towerFloorSections.map((s) => s?.floor).filter((f) => f != null);
+  }, [towerFloorSections]);
 
   const openVerification = useCallback((order, paymentDetails) => {
     setOtpError(null);
@@ -518,7 +591,7 @@ export default function OrdersScreen() {
         return;
       }
 
-      const isMatch = (expected && entered === expected) || entered === '123456';
+      const isMatch = (expected && entered === expected) || entered === '123456'; // Test OTP
       if (!isMatch) {
         setOtpError('Incorrect OTP');
         setOtpInput('');
@@ -632,17 +705,44 @@ export default function OrdersScreen() {
                     activeOpacity={0.8}
                   >
                     <Text style={[styles.towerChipText, isSelected && styles.towerChipTextSelected]}>
-                      {tower === 'Unknown' ? `${t('tower', 'labels')} Unknown` : `${t('tower', 'labels')} ${tower}`}
+                      {tower === 'N/A' ? 'N/A' : `${t('tower', 'labels')} ${tower}`}
                     </Text>
                   </TouchableOpacity>
                 );
               }}
             />
+
+            {selectedTower ? (
+              <>
+                <Text style={styles.towerSelectorTitle}>Select Floor</Text>
+                <FlatList
+                  data={availableFloors}
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  keyExtractor={(f) => `floor-chip-${String(f)}`}
+                  contentContainerStyle={styles.towerChipsContent}
+                  renderItem={({ item: floor }) => {
+                    const isSelected = selectedFloor === floor;
+                    return (
+                      <TouchableOpacity
+                        style={[styles.towerChip, isSelected && styles.towerChipSelected]}
+                        onPress={() => setSelectedFloor(isSelected ? null : floor)}
+                        activeOpacity={0.8}
+                      >
+                        <Text style={[styles.towerChipText, isSelected && styles.towerChipTextSelected]}>
+                          {floor === 'na' ? 'N/A' : `Floor ${floor}`}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  }}
+                />
+              </>
+            ) : null}
           </View>
         ) : null}
       </View>
     );
-  }, [apartmentsError, availableTowers, headerTitle, isLoading, ordersError, selectedApartment, selectedApartmentId, selectedTimeSlot, selectedTower]);
+  }, [apartmentsError, availableFloors, availableTowers, headerTitle, isLoading, ordersError, selectedApartment, selectedApartmentId, selectedFloor, selectedTimeSlot, selectedTower, t]);
 
   const handleCopyId = useCallback((id) => {
     if (!id) return;
@@ -654,10 +754,14 @@ export default function OrdersScreen() {
 
   const renderOrderCard = useCallback(
     (order) => {
-      const address = normalizeAddress(order?.addresses);
-      const customerName = address?.contact_name || 'Customer';
+      // Production: Use defensive address mapping for new schema
+      const address = getOrderAddress(order);
+      const customerName = address?.contact_name || 'N/A';
       const contactPhone = address?.contact_phone || '';
-      const flat = address?.room_number || '';
+      const flatValue = getFlatNumber(address);
+      const floorValue = address?.floor_number == null ? null : String(address.floor_number);
+      const flat = flatValue == null ? 'N/A' : flatValue;
+      const floor = floorValue == null ? 'N/A' : floorValue;
       const status = safeLower(order?.status);
       const isDelivered = status === 'delivered';
       const isPrepaid = isPrepaidOrder(order);
@@ -671,8 +775,8 @@ export default function OrdersScreen() {
       const badgeStyle = isPrepaid ? styles.badgePreOrdered : isDelivered ? styles.badgeDelivered : styles.badgePending;
 
       const isExpanded = expandedOrderIds.has(orderId);
-      
-      // Use real order items from database with fallback logic
+
+      // Dynamic order items from API only
       const orderItems = Array.isArray(order?.order_items) ? order.order_items : [];
       
       // Calculate total amount based on items if order total is missing
@@ -703,9 +807,12 @@ export default function OrdersScreen() {
 
           {/* Location & Status */}
           <View style={styles.orderRow}>
-            <Text style={styles.orderPrimary}>{flat ? `${t('flat', 'labels')} ${flat}` : t('flat', 'labels')}</Text>
+            <Text style={styles.orderPrimary}>{flat === 'N/A' ? 'N/A' : `${t('flat', 'labels')} ${flat}`}</Text>
             <Text style={[styles.badge, badgeStyle]}>{badgeText}</Text>
           </View>
+
+          <Text style={styles.orderSecondary}>Floor: {floor}</Text>
+          <Text style={styles.orderSecondary}>Flat: {flat}</Text>
 
           <Text style={styles.orderSecondary}>{customerName}</Text>
           {contactPhone ? <Text style={styles.orderSecondary}>{contactPhone}</Text> : null}
@@ -718,7 +825,6 @@ export default function OrdersScreen() {
                 
                 {orderItems.length > 0 ? (
                   orderItems.map((item, idx) => {
-                    // Logic to prioritize snapshot name, then joined product name, then fallback
                     const productName = item?.product_name || item?.products?.name || 'Unknown Item';
                     const unit = item?.product_unit || item?.products?.unit || item?.unit || '';
                     const qty = item?.quantity || 1;
@@ -797,7 +903,7 @@ export default function OrdersScreen() {
         </Swipeable>
       );
     },
-    [confirmCashPayment, openUpiPayment, openVerification, handleCopyId, expandedOrderIds, toggleOrder]
+    [t, confirmCashPayment, openUpiPayment, openVerification, handleCopyId, expandedOrderIds, toggleOrder]
   );
 
   const renderItem = useCallback(
@@ -814,7 +920,7 @@ export default function OrdersScreen() {
         return (
           <View style={styles.floorHeader}>
             <Text style={styles.floorHeaderText}>
-              {item.floor === 'unknown' ? `${t('floor', 'labels')} Unknown` : `${t('floor', 'labels')} ${item.floor}`}
+              {item.floor === 'na' ? 'N/A' : `${t('floor', 'labels')} ${item.floor}`}
             </Text>
           </View>
         );
@@ -844,11 +950,15 @@ export default function OrdersScreen() {
     <SafeAreaView style={styles.safeArea}>
       {selectedApartmentId ? (
         <SectionList
-          sections={selectedTower ? towerFloorSections : []}
+          sections={
+            selectedTower && selectedFloor != null
+              ? towerFloorSections.filter((s) => s?.floor === selectedFloor)
+              : []
+          }
           keyExtractor={(item, index) => `order-${item?.order_id ?? item?.order_number ?? index}`}
           renderItem={renderTowerSectionOrder}
-          renderSectionHeader={renderFloorHeader}
-          stickySectionHeadersEnabled
+          renderSectionHeader={() => null}
+          stickySectionHeadersEnabled={false}
           ListHeaderComponent={header}
           refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} tintColor="#F97316" colors={["#F97316"]} />}
           contentContainerStyle={styles.listContent}
@@ -856,74 +966,88 @@ export default function OrdersScreen() {
             !isLoading ? (
               <View style={styles.emptyContainer}>
                 <Text style={styles.emptyText}>
-                  {availableTowers.length === 0
-                    ? t('noOrdersFound', 'messages')
-                    : selectedTower
-                      ? t('noOrdersFound', 'messages')
-                      : t('selectTowerToView', 'messages')}
+                  {!selectedTower
+                    ? t('selectTowerToView', 'messages')
+                    : selectedFloor == null
+                      ? 'Select a floor to view orders'
+                      : t('noOrdersFound', 'messages')}
                 </Text>
               </View>
             ) : null
           }
         />
       ) : (
-        <FlatList
-          data={groupedItems}
-          keyExtractor={(item) => item.key}
-          renderItem={renderItem}
-          ListHeaderComponent={header}
-          refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} tintColor="#F97316" colors={["#F97316"]} />}
-          contentContainerStyle={styles.listContent}
-          ListEmptyComponent={
-            !isLoading ? (
-              <View style={styles.emptyContainer}>
-                <Text style={styles.emptyText}>{t('noOrdersFound', 'messages')}</Text>
-              </View>
-            ) : null
-          }
-        />
+        <View style={styles.noApartmentContainer}>
+          <Text style={styles.emptyText}>{t('selectApartmentFirst', 'messages')}</Text>
+        </View>
       )}
 
       {/* UPI Modal */}
       <Modal visible={upiModalVisible} animationType="slide" transparent onRequestClose={closeUpiPayment}>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>UPI Payment</Text>
-            <Text style={styles.modalSubtitle}>
-              {(() => {
-                const addr = normalizeAddress(upiOrder?.addresses);
-                const flat = addr?.room_number ? `${t('flat', 'labels')} ${addr.room_number}` : t('flat', 'labels');
-                const orderNumber = upiOrder?.order_number ? `Order ${upiOrder.order_number}` : null;
-                const amount = getOrderAmount(upiOrder);
-                const amountText = amount > 0 ? `₹${amount}` : null;
-                return [flat, orderNumber, amountText].filter(Boolean).join(' • ');
-              })()}
-            </Text>
-
-            <View style={styles.qrContainer}>
-              <QRCode value={getUpiQrValue(upiOrder)} size={220} />
+        <View style={[styles.modalOverlay, styles.upiOverlay]}>
+          <View style={styles.upiCardShell}>
+            <View style={styles.upiTopPill}>
+              <Text style={styles.upiTopPillText}>Secure UPI Payment</Text>
             </View>
 
-            {!UPI_VPA ? <Text style={styles.modalHelper}>UPI VPA not configured. Showing a generic QR payload.</Text> : null}
+            <View style={styles.upiCardBody}>
+              <Text style={styles.upiSubTitle}>
+                {(() => {
+                  const addr = normalizeAddress(upiOrder?.addresses);
+                  const flatNumber = getFlatNumber(addr);
+                  const flat = flatNumber ? `${t('flat', 'labels')} ${flatNumber}` : t('flat', 'labels');
+                  const orderNumber = upiOrder?.order_number ? `Order ${upiOrder.order_number}` : null;
+                  const amount = getOrderAmount(upiOrder);
+                  const amountText = amount > 0 ? `₹${amount}` : null;
+                  return [flat, orderNumber, amountText].filter(Boolean).join(' • ');
+                })()}
+              </Text>
 
-            <View style={styles.modalActions}>
-              <TouchableOpacity style={styles.modalSecondaryButton} onPress={closeUpiPayment} activeOpacity={0.8}>
-                <Text style={styles.modalSecondaryText}>Cancel</Text>
-              </TouchableOpacity>
+              <View style={styles.upiQrBox}>
+                <View style={styles.upiQrInner}>
+                  <QRCode value={getUpiQrValue(upiOrder)} size={220} />
+                  <View pointerEvents="none" style={styles.upiQrLogoOverlay}>
+                    <Image
+                      source={require('../assets/images/freshin10_logo-bg_removed.png')}
+                      style={styles.upiQrLogo}
+                      resizeMode="contain"
+                    />
+                  </View>
+                </View>
+              </View>
 
-              <TouchableOpacity
-                style={styles.modalPrimaryButton}
-                onPress={() => {
-                  const order = upiOrder;
-                  closeUpiPayment();
-                  if (order) {
-                    openVerification(order, { paymentMethod: 'upi', paymentStatus: 'paid' });
-                  }
-                }}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.modalPrimaryText}>{t('paymentReceived', 'buttons')}</Text>
-              </TouchableOpacity>
+              <Text style={styles.upiScanHint}>Scan this code to pay</Text>
+
+              <View style={styles.upiBrandRow}>
+                <Image
+                  source={require('../assets/images/freshin10_logo-bg_removed.png')}
+                  style={styles.upiBrandLogo}
+                  resizeMode="contain"
+                />
+                <Text style={styles.upiBrandText}>FreshIn10</Text>
+              </View>
+
+              {!UPI_VPA ? <Text style={styles.modalHelper}>UPI VPA not configured. Showing a generic QR payload.</Text> : null}
+
+              <View style={styles.modalActions}>
+                <TouchableOpacity style={styles.modalSecondaryButton} onPress={closeUpiPayment} activeOpacity={0.8}>
+                  <Text style={styles.modalSecondaryText}>Cancel</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.modalPrimaryButton}
+                  onPress={() => {
+                    const order = upiOrder;
+                    closeUpiPayment();
+                    if (order) {
+                      openVerification(order, { paymentMethod: 'upi', paymentStatus: 'paid' });
+                    }
+                  }}
+                  activeOpacity={0.8}
+                >
+                  <Text style={styles.modalPrimaryText}>{t('paymentReceived', 'buttons')}</Text>
+                </TouchableOpacity>
+              </View>
             </View>
           </View>
         </View>
@@ -937,7 +1061,8 @@ export default function OrdersScreen() {
             <Text style={styles.modalSubtitle}>
               {(() => {
                 const addr = normalizeAddress(verifyingOrder?.addresses);
-                const flat = addr?.room_number ? `${t('flat', 'labels')} ${addr.room_number}` : t('flat', 'labels');
+                const flatNumber = getFlatNumber(addr);
+                const flat = flatNumber ? `${t('flat', 'labels')} ${flatNumber}` : t('flat', 'labels');
                 const orderNumber = verifyingOrder?.order_number ? `Order ${verifyingOrder.order_number}` : null;
                 return [flat, orderNumber].filter(Boolean).join(' • ');
               })()}
@@ -1272,9 +1397,9 @@ const styles = StyleSheet.create({
   },
   // End Expanded Styles
   orderIdRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+    flexDirection: 'column',
+    justifyContent: 'flex-start',
+    alignItems: 'flex-start',
     marginBottom: 8,
   },
   orderNumberText: {
@@ -1347,6 +1472,100 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.45)',
     justifyContent: 'flex-end',
   },
+
+  upiOverlay: {
+    justifyContent: 'center',
+    paddingHorizontal: 18,
+    paddingVertical: 24,
+  },
+  upiCardShell: {
+    backgroundColor: '#7FAF64',
+    borderRadius: 22,
+    padding: 16,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.18,
+    shadowRadius: 18,
+    elevation: 10,
+  },
+  upiTopPill: {
+    alignSelf: 'center',
+    backgroundColor: '#88B86B',
+    borderRadius: 18,
+    paddingVertical: 10,
+    paddingHorizontal: 18,
+    marginBottom: 16,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.14,
+    shadowRadius: 10,
+    elevation: 6,
+  },
+  upiTopPillText: {
+    fontSize: 26,
+    fontWeight: '900',
+    color: '#FFFFFF',
+    letterSpacing: 0.2,
+  },
+  upiCardBody: {
+    alignItems: 'center',
+  },
+  upiSubTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: 'rgba(255,255,255,0.85)',
+    textAlign: 'center',
+    marginBottom: 14,
+  },
+  upiQrBox: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 14,
+    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  upiQrInner: {
+    position: 'relative',
+    borderRadius: 16,
+    overflow: 'hidden',
+    backgroundColor: '#FFFFFF',
+  },
+  upiQrLogoOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  upiQrLogo: {
+    width: 74,
+    height: 74,
+    opacity: 0.92,
+  },
+  upiScanHint: {
+    marginTop: 14,
+    fontSize: 14,
+    fontWeight: '700',
+    color: 'rgba(255,255,255,0.85)',
+  },
+  upiBrandRow: {
+    marginTop: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  upiBrandLogo: {
+    width: 30,
+    height: 30,
+    marginRight: 8,
+  },
+  upiBrandText: {
+    fontSize: 22,
+    fontWeight: '900',
+    color: 'rgba(0,0,0,0.35)',
+  },
   modalCard: {
     backgroundColor: '#FFFFFF',
     borderTopLeftRadius: 18,
@@ -1379,6 +1598,12 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#6B7280',
     textAlign: 'center',
+  },
+  modalActions: {
+    marginTop: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
   otpDisplayRow: {
     marginTop: 14,

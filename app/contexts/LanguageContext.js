@@ -1,5 +1,11 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useContext, useEffect, useState } from 'react';
+import {
+  PRIVACY_CONTENT_EN,
+  PRIVACY_CONTENT_KN,
+  REFUND_CONTENT_EN,
+  REFUND_CONTENT_KN,
+} from '../data/legalContent';
 
 const LANGUAGE_KEY = '@app_language';
 
@@ -64,6 +70,25 @@ const translations = {
       'verifyOtpAndDeliver': 'Verify OTP & Deliver',
       'swipeToPay': 'Swipe to Pay',
       'cashInHand': 'Cash In-Hand',
+      'all': 'All',
+      'unknownBuilding': 'Unknown Building',
+      'todayOverview': "Today's Overview",
+      'totalOrders': 'Total Orders',
+      'pending': 'Pending',
+      'delivered': 'Delivered',
+      'prepaid': 'Pre-paid',
+      'customerFeedback': 'Customer Feedback',
+      'reviewsCollected': 'reviews collected',
+      'deliveryPartnerLoginTitle': 'Delivery Partner Login',
+      'enterYourPhoneNumber': 'Enter your phone number',
+      'enter6DigitOtp': 'Enter 6-digit OTP',
+      'poweredBy': 'Powered By YugaYatra OPC Private Limited.',
+      'privacy': 'Privacy',
+      'refunds': 'Refunds',
+      'deliveryPartnerDashboard': 'Delivery Partner Dashboard',
+      'deliveryTime': 'Delivery Time',
+      'allDay': 'All Day',
+      'attentionNeeded': 'Attention Needed',
     },
     // Tutorial
     tutorial: {
@@ -98,11 +123,16 @@ const translations = {
       'loading': 'Loading...',
       'error': 'Error',
       'success': 'Success',
+      'verifying': 'Verifying...',
     },
-    // Legal content
+    // Legal titles and content (full policy text for in-app native display; available offline)
     legal: {
-      'privacy': 'Privacy Policy Content...',
-      'refund': 'Refund Instructions...',
+      'privacy': 'Privacy Policy',
+      'refund': 'Refund Policy',
+    },
+    content: {
+      privacy_content: PRIVACY_CONTENT_EN,
+      refund_content: REFUND_CONTENT_EN,
     },
     // Language toggle
     'languageToggle': 'ಕನ್ನಡ (Kannada)',
@@ -169,6 +199,25 @@ const translations = {
       'verifyOtpAndDeliver': 'OTP ಪರಿಶೀಲಿಸಿ ಮತ್ತು ಡೆಲಿವರಿ ಮಾಡಿ',
       'swipeToPay': 'ಪಾವತಿಸಲು ಸ್ವೈಪ್ ಮಾಡಿ',
       'cashInHand': 'ಕೈಯಲ್ಲಿ ನಗದು',
+      'all': 'ಎಲ್ಲಾ',
+      'unknownBuilding': 'ಅಪರಿಚಿತ ಕಟ್ಟಡ',
+      'todayOverview': 'ಇಂದಿನ ಸಾರಾಂಶ',
+      'totalOrders': 'ಒಟ್ಟು ಆರ್ಡರ್‌ಗಳು',
+      'pending': 'ಬಾಕಿ',
+      'delivered': 'ತಲುಪಿಸಲಾಗಿದೆ',
+      'prepaid': 'ಪೂರ್ವ ಪಾವತಿ',
+      'customerFeedback': 'ಗ್ರಾಹಕರ ಪ್ರತಿಕ್ರಿಯೆ',
+      'reviewsCollected': 'ವಿಮರ್ಶೆಗಳು ಸಂಗ್ರಹಿಸಲಾಗಿದೆ',
+      'deliveryPartnerLoginTitle': 'ಡೆಲಿವರಿ ಪಾಲುದಾರ ಲಾಗಿನ್',
+      'enterYourPhoneNumber': 'ನಿಮ್ಮ ಫೋನ್ ಸಂಖ್ಯೆ ನಮೂದಿಸಿ',
+      'enter6DigitOtp': '6 ಅಂಕಿಗಳ OTP ನಮೂದಿಸಿ',
+      'poweredBy': 'YugaYatra OPC Private Limited ವತಿಯಿಂದ.',
+      'privacy': 'ಗೌಪ್ಯತೆ',
+      'refunds': 'ರಿಫಂಡ್‌ಗಳು',
+      'deliveryPartnerDashboard': 'ಡೆಲಿವರಿ ಪಾಲುದಾರ ಡ್ಯಾಶ್‌ಬೋರ್ಡ್',
+      'deliveryTime': 'ಡೆಲಿವರಿ ಸಮಯ',
+      'allDay': 'ಎಲ್ಲಾ ದಿನ',
+      'attentionNeeded': 'ಗಮನ ಅಗತ್ಯ',
     },
     // Tutorial
     tutorial: {
@@ -203,30 +252,33 @@ const translations = {
       'loading': 'ಲೋಡ್ ಆಗುತ್ತಿದೆ...',
       'error': 'ದೋಷ',
       'success': 'ಯಶಸ್ಸು',
+      'verifying': 'ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ...',
     },
-    // Legal content
+    // Legal titles and content (Kannada: English fallback per requirement)
     legal: {
-      'privacy': 'Privacy Policy Content...',
-      'refund': 'Refund Instructions...',
+      'privacy': 'ಗೌಪ್ಯತಾ ನೀತಿ',
+      'refund': 'ರಿಫಂಡ್ ನೀತಿ',
+    },
+    content: {
+      privacy_content: PRIVACY_CONTENT_KN,
+      refund_content: REFUND_CONTENT_KN,
     },
     // Language toggle
     'languageToggle': 'English',
   },
 };
 
-const LanguageContext = createContext();
+const LanguageContext = createContext(undefined);
 
-export { LanguageContext };
-
-export const useLanguage = () => {
+function useLanguage() {
   const context = useContext(LanguageContext);
-  if (!context) {
+  if (context == null) {
     throw new Error('useLanguage must be used within a LanguageProvider');
   }
   return context;
-};
+}
 
-export const LanguageProvider = ({ children }) => {
+function LanguageProvider({ children }) {
   const [language, setLanguage] = useState('en');
 
   useEffect(() => {
@@ -284,4 +336,7 @@ export const LanguageProvider = ({ children }) => {
       {children}
     </LanguageContext.Provider>
   );
-};
+}
+
+export { LanguageContext, LanguageProvider, useLanguage };
+
