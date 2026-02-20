@@ -1,10 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import {
-  PRIVACY_CONTENT_EN,
-  PRIVACY_CONTENT_KN,
-  REFUND_CONTENT_EN,
-  REFUND_CONTENT_KN,
+    PRIVACY_CONTENT_EN,
+    PRIVACY_CONTENT_KN,
+    REFUND_CONTENT_EN,
+    REFUND_CONTENT_KN,
 } from '../data/legalContent';
 
 const LANGUAGE_KEY = '@app_language';
@@ -92,22 +92,38 @@ const translations = {
     },
     // Tutorial
     tutorial: {
-      'title': 'App Tutorial',
+      'title': 'Delivery Partner Guide',
       'step1': {
         'title': 'Welcome to FreshIn10 Delivery',
-        'description': 'This app helps you manage deliveries efficiently. Let\'s walk through the basics.',
+        'description': 'Your complete delivery management app! This tutorial will guide you through all features to help you deliver efficiently and earn more.',
       },
       'step2': {
-        'title': 'View Orders',
-        'description': 'See all your orders organized by tower and floor. Tap any order to view details.',
+        'title': 'Dashboard Overview',
+        'description': 'View your delivery stats: total orders, prepaid vs pending payments, and completed deliveries. Check your average rating and filter by time slots or apartment complexes.',
       },
       'step3': {
-        'title': 'Time Slots',
-        'description': 'Filter orders by delivery time slots or select "All Time" to see everything.',
+        'title': 'Understanding Order Status',
+        'description': '🟢 Prepaid: Already paid, just deliver! 🟡 Pending: Collect payment before delivery. 🔴 Delivered: Successfully completed. Tap any order to start delivery.',
       },
       'step4': {
-        'title': 'Complete Deliveries',
-        'description': 'Verify OTP for prepaid orders or collect payments for pending orders.',
+        'title': 'Delivery Process',
+        'description': '1. Tap on an order 2. Navigate to customer location 3. For prepaid orders: Get OTP verification 4. For pending orders: Collect payment + OTP 5. Mark as delivered',
+      },
+      'step5': {
+        'title': 'Payment Collection',
+        'description': 'For pending orders: Collect exact amount shown, confirm cash received, then proceed with OTP verification. Always count money carefully before marking as delivered.',
+      },
+      'step6': {
+        'title': 'OTP Verification',
+        'description': 'Ask customer for 6-digit OTP from their app. Enter OTP exactly to complete delivery. Demo OTP is 123456 for testing purposes.',
+      },
+      'step7': {
+        'title': 'Time Management',
+        'description': 'Filter orders by delivery time slots (Breakfast, Lunch, Dinner) or select specific apartments to plan your route efficiently. Sort orders by tower and floor for optimal delivery sequence.',
+      },
+      'step8': {
+        'title': 'Customer Service',
+        'description': 'Be professional, call customers if needed, handle issues politely. Your rating affects your earnings! Provide excellent service for better tips and ratings.',
       },
     },
     // Messages
@@ -221,22 +237,38 @@ const translations = {
     },
     // Tutorial
     tutorial: {
-      'title': 'ಅಪ್ಲಿಕೇಶನ್ ಟ್ಯುಟೋರಿಯಲ್',
+      'title': 'ಡೆಲಿವರಿ ಪಾಲುದಾರ ಮಾರ್ಗದರ್ಶಿ',
       'step1': {
         'title': 'ಫ್ರೆಶ್‌ಇನ್10 ಡೆಲಿವರಿಗೆ ಸ್ವಾಗತ',
-        'description': 'ಈ ಅಪ್ಲಿಕೇಶನ್ ನಿಮಗೆ ಡೆಲಿವರಿಗಳನ್ನು ಪರಿಣಾಮಕಾರಿಯಾಗಿ ನಿರ್ವಹಿಸಲು ಸಹಾಯ ಮಾಡುತ್ತದೆ. ಮೂಲಾಂಶಗಳನ್ನು ನೋಡೋಣ.',
+        'description': 'ನಿಮ್ಮ ಸಂಪೂರ್ಣ ಡೆಲಿವರಿ ನಿರ್ವಹಣಾ ಅಪ್ಲಿಕೇಶನ್! ಈ ಟ್ಯುಟೋರಿಯಲ್ ನಿಮಗೆ ಪರಿಣಾಮಕಾರಿಯಾಗಿ ಡೆಲಿವರಿ ಮಾಡಲು ಮತ್ತು ಹೆಚ್ಚು ಸಂಪಾದಿಸಲು ಎಲ್ಲಾ ವೈಶಿಷ್ಟ್ಯಗಳನ್ನು ಮಾರ್ಗದರ್ಶನ ಮಾಡುತ್ತದೆ.',
       },
       'step2': {
-        'title': 'ಆರ್ಡರ್‌ಗಳನ್ನು ವೀಕ್ಷಿಸಿ',
-        'description': 'ಟವರ್ ಮತ್ತು ಮಹಡಿ ಪ್ರಕಾರ ವ್ಯವಸ್ಥಿತವಾಗಿರುವ ಎಲ್ಲಾ ಆರ್ಡರ್‌ಗಳನ್ನು ನೋಡಿ. ವಿವರಗಳನ್ನು ವೀಕ್ಷಿಸಲು ಯಾವುದೇ ಆರ್ಡರ್ ಅನ್ನು ಟ್ಯಾಪ್ ಮಾಡಿ.',
+        'title': 'ಡ್ಯಾಶ್‌ಬೋರ್ಡ್ ಅವಲೋಕನ',
+        'description': 'ನಿಮ್ಮ ಡೆಲಿವರಿ ಅಂಕಿಅಂಶಗಳನ್ನು ವೀಕ್ಷಿಸಿ: ಒಟ್ಟು ಆರ್ಡರ್‌ಗಳು, ಪೂರ್ವ ಪಾವತಿ ಮತ್ತು ಬಾಕಿ ಪಾವತಿಗಳು, ಮತ್ತು ಪೂರ್ಣಗೊಂಡ ಡೆಲಿವರಿಗಳು. ಸಮಯ ಸ್ಲಾಟ್‌ಗಳು ಅಥವಾ ಅಪಾರ್ಟ್ಮೆಂಟ್ ಕಾಂಪ್ಲೆಕ್ಸ್‌ಗಳಿಂದ ಫಿಲ್ಟರ್ ಮಾಡಿ.',
       },
       'step3': {
-        'title': 'ಸಮಯ ಸ್ಲಾಟ್‌ಗಳು',
-        'description': 'ಡೆಲಿವರಿ ಸಮಯ ಸ್ಲಾಟ್‌ಗಳ ಪ್ರಕಾರ ಆರ್ಡರ್‌ಗಳನ್ನು ಫಿಲ್ಟರ್ ಮಾಡಿ ಅಥವಾ ಎಲ್ಲವನ್ನು ನೋಡಲು "ಎಲ್ಲಾ ಸಮಯ" ಆಯ್ಕೆಮಾಡಿ.',
+        'title': 'ಆರ್ಡರ್ ಸ್ಥಿತಿ ಅರ್ಥೈಸುವುದು',
+        'description': '🟢 ಪೂರ್ವ ಪಾವತಿ: ಈಗಾಗಲೇ ಪಾವತಿಸಲಾಗಿದೆ, ಕೇವಲ ಡೆಲಿವರಿ ಮಾಡಿ! 🟡 ಬಾಕಿ: ಡೆಲಿವರಿ ಮೊದಲು ಪಾವತಿ ಸಂಗ್ರಹಿಸಿ. 🔴 ಡೆಲಿವರಿ ಆಯಿತು: ಯಶಸ್ವಿಯಾಗಿ ಪೂರ್ಣಗೊಂಡಿದೆ. ಡೆಲಿವರಿ ಪ್ರಾರಂಭಿಸಲು ಯಾವುದೇ ಆರ್ಡರ್ ಟ್ಯಾಪ್ ಮಾಡಿ.',
       },
       'step4': {
-        'title': 'ಡೆಲಿವರಿಗಳನ್ನು ಪೂರ್ಣಗೊಳಿಸಿ',
-        'description': 'ಪೂರ್ವ ಪಾವತಿ ಆರ್ಡರ್‌ಗಳಿಗಾಗಿ OTP ಪರಿಶೀಲಿಸಿ ಅಥವಾ ಬಾಕಿ ಇರುವ ಆರ್ಡರ್‌ಗಳಿಗಾಗಿ ಪಾವತಿಗಳನ್ನು ಸಂಗ್ರಹಿಸಿ.',
+        'title': 'ಡೆಲಿವರಿ ಪ್ರಕ್ರಿಯೆ',
+        'description': '1. ಆರ್ಡರ್ ಮೇಲೆ ಟ್ಯಾಪ್ ಮಾಡಿ 2. ಗ್ರಾಹಕರ ಸ್ಥಳಕ್ಕೆ ಹೋಗಿ 3. ಪೂರ್ವ ಪಾವತಿ ಆರ್ಡರ್‌ಗಳಿಗೆ: OTP ಪರಿಶೀಲನೆ ಪಡೆಯಿರಿ 4. ಬಾಕಿ ಆರ್ಡರ್‌ಗಳಿಗೆ: ಪಾವತಿ + OTP ಸಂಗ್ರಹಿಸಿ 5. ಡೆಲಿವರಿ ಆಯಿತು ಎಂದು ಗುರುತಿಸಿ',
+      },
+      'step5': {
+        'title': 'ಪಾವತಿ ಸಂಗ್ರಹಣೆ',
+        'description': 'ಬಾಕಿ ಆರ್ಡರ್‌ಗಳಿಗೆ: ತೋರಿಸಿದ ನಿಖರ ಮೊತ್ತವನ್ನು ಸಂಗ್ರಹಿಸಿ, ನಗದು ಸ್ವೀಕರಿಸಿದೆ ಎಂದು ದೃಢೀಕರಿಸಿ, ನಂತರ OTP ಪರಿಶೀಲನೆಗೆ ಮುಂದುವರಿಯಿರಿ. ಡೆಲಿವರಿ ಆಯಿತು ಎಂದು ಗುರುತಿಸುವ ಮೊದಲು ಹಣವನ್ನು ಎಚ್ಚರಿಕೆಯಿಂದ ಎಣಿಕೆ ಮಾಡಿ.',
+      },
+      'step6': {
+        'title': 'OTP ಪರಿಶೀಲನೆ',
+        'description': 'ಗ್ರಾಹಕರ ಅಪ್ಲಿಕೇಶನ್‌ನಿಂದ 6-ಅಂಕಿಯ OTP ಕೇಳಿ. ಡೆಲಿವರಿ ಪೂರ್ಣಗೊಳಿಸಲು OTP ಅನ್ನು ನಿಖರವಾಗಿ ನಮೂದಿಸಿ. ಪರೀಕ್ಷೆಗಾಗಿ ಡೆಮೊ OTP 123456.',
+      },
+      'step7': {
+        'title': 'ಸಮಯ ನಿರ್ವಹಣೆ',
+        'description': 'ಡೆಲಿವರಿ ಸಮಯ ಸ್ಲಾಟ್‌ಗಳಿಂದ (ಬ್ರೇಕ್‌ಫಾಸ್ಟ್, ಲಂಚ್, ಡಿನ್ನರ್) ಆರ್ಡರ್‌ಗಳನ್ನು ಫಿಲ್ಟರ್ ಮಾಡಿ ಅಥವಾ ಪರಿಣಾಮಕಾರಿ ಮಾರ್ಗ ಯೋಜನೆಗಾಗಿ ನಿರ್ದಿಷ್ಟ ಅಪಾರ್ಟ್ಮೆಂಟ್‌ಗಳನ್ನು ಆಯ್ಕೆಮಾಡಿ. ಇಷ್ಟತಮ ಡೆಲಿವರಿ ಅನುಕ್ರಮಕ್ಕಾಗಿ ಟವರ್ ಮತ್ತು ಮಹಡಿ ಪ್ರಕಾರ ಆರ್ಡರ್‌ಗಳನ್ನು ವಿಂಗಡಿಸಿ.',
+      },
+      'step8': {
+        'title': 'ಗ್ರಾಹಕರ ಸೇವೆ',
+        'description': 'ವೃತ್ತಿಪರರಾಗಿರಿ, ಅಗತ್ಯವಿದ್ದರೆ ಗ್ರಾಹಕರನ್ನು ಕರೆಯಿರಿ, ಸಮಸ್ಯೆಗಳನ್ನು ಸೌಹಾರ್ದಯುತವಾಗಿ ನಿಭಾಯಿಸಿ. ನಿಮ್ಮ ರೇಟಿಂಗ್ ನಿಮ್ಮ ಸಂಪಾದನೆಯ ಮೇಲೆ ಪರಿಣಾಮ ಬೀರುತ್ತದೆ! ಉತ್ತಮ ಟಿಪ್ಸ್ ಮತ್ತು ರೇಟಿಂಗ್‌ಗಾಗಿ ಅತ್ಯುತ್ತಮ ಸೇವೆ ಒದಗಿಸಿ.',
       },
     },
     // Messages

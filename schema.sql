@@ -48,8 +48,10 @@ CREATE TABLE public.addresses (
   wing character varying,
   apartment_type character varying,
   tower character varying,
+  complex_id uuid,
   CONSTRAINT addresses_pkey PRIMARY KEY (address_id),
-  CONSTRAINT addresses_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(user_id)
+  CONSTRAINT addresses_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(user_id),
+  CONSTRAINT addresses_complex_id_fkey FOREIGN KEY (complex_id) REFERENCES public.apartment_complexes(complex_id)
 );
 CREATE TABLE public.apartment_complexes (
   complex_id uuid NOT NULL DEFAULT gen_random_uuid(),
@@ -66,7 +68,31 @@ CREATE TABLE public.apartment_complexes (
   apartment_types text,
   created_at timestamp with time zone DEFAULT now(),
   updated_at timestamp with time zone DEFAULT now(),
+  latitude numeric,
+  longitude numeric,
   CONSTRAINT apartment_complexes_pkey PRIMARY KEY (complex_id)
+);
+CREATE TABLE public.app_legal_content (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  slug text UNIQUE,
+  title text,
+  content text,
+  updated_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT app_legal_content_pkey PRIMARY KEY (id)
+);
+CREATE TABLE public.app_policies (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  policy_type text UNIQUE,
+  content text,
+  updated_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT app_policies_pkey PRIMARY KEY (id)
+);
+CREATE TABLE public.app_ui_translations (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  key_name text UNIQUE,
+  kannada_text text,
+  english_text text,
+  CONSTRAINT app_ui_translations_pkey PRIMARY KEY (id)
 );
 CREATE TABLE public.batch_orders (
   batch_order_id uuid NOT NULL DEFAULT gen_random_uuid(),
@@ -113,8 +139,11 @@ CREATE TABLE public.categories (
   home_display_limit integer,
   home_visible boolean NOT NULL DEFAULT true,
   home_section_title character varying,
+  parent_id uuid,
+  sort_order integer DEFAULT 0,
   CONSTRAINT categories_pkey PRIMARY KEY (category_id),
-  CONSTRAINT categories_parent_category_id_fkey FOREIGN KEY (parent_category_id) REFERENCES public.categories(category_id)
+  CONSTRAINT categories_parent_category_id_fkey FOREIGN KEY (parent_category_id) REFERENCES public.categories(category_id),
+  CONSTRAINT categories_parent_id_fkey FOREIGN KEY (parent_id) REFERENCES public.categories(category_id)
 );
 CREATE TABLE public.combo_products (
   combo_product_id uuid NOT NULL DEFAULT gen_random_uuid(),
@@ -359,6 +388,15 @@ CREATE TABLE public.delivery_runs (
   CONSTRAINT delivery_runs_batch_id_fkey FOREIGN KEY (batch_id) REFERENCES public.delivery_batches(batch_id),
   CONSTRAINT delivery_runs_delivery_partner_id_fkey FOREIGN KEY (delivery_partner_id) REFERENCES public.users(user_id)
 );
+CREATE TABLE public.device_tokens (
+  device_token_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid,
+  token text NOT NULL UNIQUE,
+  created_at timestamp without time zone DEFAULT now(),
+  updated_at timestamp without time zone DEFAULT now(),
+  CONSTRAINT device_tokens_pkey PRIMARY KEY (device_token_id),
+  CONSTRAINT device_tokens_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(user_id)
+);
 CREATE TABLE public.favorites (
   favorite_id uuid NOT NULL DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL,
@@ -511,8 +549,8 @@ CREATE TABLE public.order_items (
   special_instructions text,
   created_at timestamp without time zone DEFAULT now(),
   CONSTRAINT order_items_pkey PRIMARY KEY (order_item_id),
-  CONSTRAINT order_items_order_id_fkey FOREIGN KEY (order_id) REFERENCES public.orders(order_id),
-  CONSTRAINT order_items_product_id_fkey FOREIGN KEY (product_id) REFERENCES public.products(product_id)
+  CONSTRAINT order_items_product_id_fkey FOREIGN KEY (product_id) REFERENCES public.products(product_id),
+  CONSTRAINT orders_order_id_fkey FOREIGN KEY (order_id) REFERENCES public.orders(order_id)
 );
 CREATE TABLE public.order_tracking (
   tracking_id uuid NOT NULL DEFAULT gen_random_uuid(),
@@ -549,7 +587,7 @@ CREATE TABLE public.orders (
   offer_code character varying,
   delivery_day character varying NOT NULL CHECK (delivery_day::text = ANY (ARRAY['Saturday'::character varying::text, 'Sunday'::character varying::text])),
   delivery_date date NOT NULL,
-  delivery_slot character varying NOT NULL CHECK (delivery_slot::text = ANY (ARRAY['Morning 8-12'::character varying::text, 'Afternoon 12-4'::character varying::text, 'Evening 4-8'::character varying::text])),
+  delivery_slot character varying NOT NULL,
   order_placed_date date DEFAULT CURRENT_DATE,
   days_before_delivery integer,
   is_weekend_special boolean DEFAULT false,
@@ -579,7 +617,11 @@ CREATE TABLE public.orders (
   delivery_address jsonb,
   recipient_name character varying,
   recipient_phone character varying,
+  otp_code text,
+  is_prepaid boolean DEFAULT false,
+  complex_id uuid,
   CONSTRAINT orders_pkey PRIMARY KEY (order_id),
+  CONSTRAINT orders_complex_id_fkey FOREIGN KEY (complex_id) REFERENCES public.apartment_complexes(complex_id),
   CONSTRAINT orders_address_id_fkey FOREIGN KEY (address_id) REFERENCES public.addresses(address_id),
   CONSTRAINT orders_cancelled_by_fkey FOREIGN KEY (cancelled_by) REFERENCES public.users(user_id),
   CONSTRAINT orders_delivery_partner_id_fkey FOREIGN KEY (delivery_partner_id) REFERENCES public.users(user_id),
@@ -589,7 +631,7 @@ CREATE TABLE public.payments (
   payment_id uuid NOT NULL DEFAULT gen_random_uuid(),
   order_id uuid,
   user_id uuid,
-  razorpay_order_id character varying,
+  razorpay_order_id character varying UNIQUE,
   razorpay_payment_id character varying UNIQUE,
   razorpay_signature character varying,
   amount numeric NOT NULL,
@@ -654,6 +696,14 @@ CREATE TABLE public.points_history (
   created_at timestamp without time zone DEFAULT now(),
   CONSTRAINT points_history_pkey PRIMARY KEY (history_id),
   CONSTRAINT points_history_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(user_id)
+);
+CREATE TABLE public.product_categories (
+  product_id uuid NOT NULL,
+  category_id uuid NOT NULL,
+  created_at timestamp without time zone DEFAULT now(),
+  CONSTRAINT product_categories_pkey PRIMARY KEY (product_id, category_id),
+  CONSTRAINT product_categories_category_id_fkey FOREIGN KEY (category_id) REFERENCES public.categories(category_id),
+  CONSTRAINT product_categories_product_id_fkey FOREIGN KEY (product_id) REFERENCES public.products(product_id)
 );
 CREATE TABLE public.product_images (
   image_id uuid NOT NULL DEFAULT gen_random_uuid(),
@@ -733,8 +783,11 @@ CREATE TABLE public.products (
   updated_at timestamp without time zone DEFAULT now(),
   purchase_price numeric DEFAULT NULL::numeric,
   manual_rank integer,
+  sub_category_id uuid,
+  format_type character varying,
   CONSTRAINT products_pkey PRIMARY KEY (product_id),
-  CONSTRAINT products_category_id_fkey FOREIGN KEY (category_id) REFERENCES public.categories(category_id)
+  CONSTRAINT products_category_id_fkey FOREIGN KEY (category_id) REFERENCES public.categories(category_id),
+  CONSTRAINT products_sub_category_id_fkey FOREIGN KEY (sub_category_id) REFERENCES public.categories(category_id)
 );
 CREATE TABLE public.review_media (
   review_media_id uuid NOT NULL DEFAULT gen_random_uuid(),

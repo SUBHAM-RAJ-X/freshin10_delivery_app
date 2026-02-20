@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons'; // Assuming Expo or similar for icons
 import { useRoute } from '@react-navigation/native';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
@@ -6,10 +7,10 @@ import {
   RefreshControl,
   StyleSheet,
   Text,
-  View,
+  View
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { fetchApartmentComplexes, fetchOrders, PARTNER_ID } from '../services/deliveryService';
+import { fetchApartmentComplexes, fetchOrders } from '../services/deliveryService';
 
 const TIME_SLOTS = [
   '08:00 AM - 10:00 AM',
@@ -94,13 +95,6 @@ export default function ReviewsScreen() {
       const today = getTodayDate();
       const slotToUse = TIME_SLOTS.includes(selectedTimeSlot) ? selectedTimeSlot : selectedTimeSlot;
 
-      console.log('🔄 ReviewsScreen: Fetching orders...', {
-        partnerId: PARTNER_ID,
-        deliveryDate: today,
-        deliverySlot: slotToUse,
-        apartmentComplexId: selectedApartmentId,
-      });
-
       const result = await fetchOrders({
         deliveryDate: today,
         deliverySlot: slotToUse,
@@ -108,17 +102,6 @@ export default function ReviewsScreen() {
       });
 
       const list = Array.isArray(result) ? result : [];
-
-      console.table(
-        list.map((o) => ({
-          ID: o?.order_id ?? null,
-          ComplexID: normalizeAddress(o?.addresses)?.complex_id ?? null,
-          Slot: o?.delivery_slot ?? null,
-          Status: o?.status ?? null,
-          Rating: o?.rating ?? null,
-        }))
-      );
-
       setOrders(list);
     } catch (e) {
       console.error('❌ ReviewsScreen: loadOrders failed:', e);
@@ -169,7 +152,7 @@ export default function ReviewsScreen() {
     });
 
     return list;
-  }, [orders, selectedApartment, selectedApartmentId, selectedTimeSlot]);
+  }, [orders, selectedApartmentId, selectedTimeSlot]);
 
   const averagePartnerRating = useMemo(() => {
     const deliveredWithRating = (orders || []).filter((o) => {
@@ -195,16 +178,29 @@ export default function ReviewsScreen() {
       <View style={styles.headerContainer}>
         <Text style={styles.title}>Ratings & Reviews</Text>
 
-        <View style={styles.averageRatingCard}>
-          <Text style={styles.averageRatingLabel}>Average Partner Rating</Text>
-          <Text style={styles.averageRatingValue}>
-            {averagePartnerRating != null ? `${averagePartnerRating} ⭐` : '—'}
-          </Text>
-        </View>
-
-        <View style={styles.filterInfo}>
-          <Text style={styles.filterText}>Time Slot: {selectedTimeSlot || 'All'}</Text>
-          <Text style={styles.filterText}>Apartment: {selectedApartment?.name || selectedApartmentId || 'All'}</Text>
+        <View style={styles.statusCard}>
+          <View style={styles.cardRow}>
+            <View style={styles.iconCircle}>
+               <Ionicons name="time" size={24} color="#4b6344" />
+            </View>
+            <View style={styles.cardTextContent}>
+               <Text style={styles.averageRatingLabel}>Average Partner Rating</Text>
+               <Text style={styles.averageRatingValue}>
+                 {averagePartnerRating != null ? `${averagePartnerRating} ⭐` : '—'}
+               </Text>
+            </View>
+          </View>
+          
+          <View style={styles.cardDivider} />
+          
+          <View style={styles.infoRow}>
+            <Text style={styles.filterTextLabel}>Time Slot: </Text>
+            <Text style={styles.filterTextValue}>{selectedTimeSlot || 'All'}</Text>
+          </View>
+          <View style={styles.infoRow}>
+            <Ionicons name="business" size={14} color="#4b6344" style={{marginRight: 4}} />
+            <Text style={styles.filterTextValue}>{selectedApartment?.name || 'All Apartments'}</Text>
+          </View>
         </View>
 
         {(ordersError || apartmentsError) && (
@@ -215,36 +211,32 @@ export default function ReviewsScreen() {
           </View>
         )}
 
-        <Text style={styles.debugText}>
-          Debug: rawOrders={Array.isArray(orders) ? orders.length : 0} reviews={reviews.length}
-        </Text>
-
         {isLoading && (
           <View style={styles.loadingRow}>
-            <ActivityIndicator size="small" color="#F97316" />
+            <ActivityIndicator size="small" color="#4b6344" />
             <Text style={styles.loadingText}>Loading reviews...</Text>
           </View>
         )}
       </View>
     );
-  }, [apartmentsError, averagePartnerRating, isLoading, orders, ordersError, reviews.length, selectedApartment, selectedApartmentId, selectedTimeSlot]);
+  }, [apartmentsError, averagePartnerRating, isLoading, ordersError, selectedApartment, selectedTimeSlot]);
 
   const renderItem = useCallback(({ item }) => {
     const address = normalizeAddress(item?.addresses);
-
     const tower = address?.tower || 'Unknown';
     const floor = address?.floor_number ?? 'Unknown';
     const flat = address?.room_number || '';
-
     const ratingRaw = toNumberOrNull(item?.rating);
     const rating = ratingRaw == null ? null : Math.max(1, Math.min(5, Math.round(ratingRaw)));
 
     return (
       <View style={styles.reviewCard}>
-        <Text style={styles.reviewPrimary}>
-          {flat ? `Flat ${flat}` : 'Flat'}  •  Tower {tower}  •  Floor {floor}
-        </Text>
-        {rating != null ? <Text style={styles.reviewRating}>⭐ {rating}/5</Text> : null}
+        <View style={styles.reviewHeader}>
+            <Text style={styles.reviewPrimary}>
+              {flat ? `Flat ${flat}` : 'Flat'}  •  Tower {tower}  •  Floor {floor}
+            </Text>
+            {rating != null ? <Text style={styles.reviewRating}>⭐ {rating}/5</Text> : null}
+        </View>
         <Text style={styles.reviewComment}>{item?.feedback_comment || 'Customer left a review.'}</Text>
       </View>
     );
@@ -257,14 +249,15 @@ export default function ReviewsScreen() {
         keyExtractor={(item) => String(item?.order_id || Math.random().toString(36))}
         renderItem={renderItem}
         ListHeaderComponent={header}
-        refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} tintColor="#F97316" colors={["#F97316"]} />}
+        refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} tintColor="#4b6344" />}
         contentContainerStyle={styles.listContent}
         ListEmptyComponent={
-          !isLoading ? (
+          !isLoading && (
             <View style={styles.emptyContainer}>
+              <Ionicons name="clipboard-outline" size={80} color="#cbd5e1" />
               <Text style={styles.emptyText}>No reviews found.</Text>
             </View>
-          ) : null
+          )
         }
       />
     </SafeAreaView>
@@ -274,113 +267,147 @@ export default function ReviewsScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: 'transparent',
+    backgroundColor: '#f3f4f1', // Light grey-green background from image
   },
   listContent: {
     paddingBottom: 24,
   },
-  averageRatingCard: {
-    marginTop: 12,
-    borderRadius: 14,
-    backgroundColor: '#84d6efff',
-    padding: 14,
-  },
-  averageRatingLabel: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: '#000000ff',
-  },
-  averageRatingValue: {
-    marginTop: 6,
-    fontSize: 18,
-    fontWeight: '900',
-    color: '#FFFFFF',
-  },
   headerContainer: {
-    paddingTop: 16,
-    paddingHorizontal: 16,
+    paddingTop: 20,
+    paddingHorizontal: 20,
     paddingBottom: 12,
+    backgroundColor: '#e7f0e5', // Light green curved header background
+    borderBottomLeftRadius: 30,
+    borderBottomRightRadius: 30,
   },
   title: {
-    fontSize: 22,
+    fontSize: 28,
     fontWeight: '800',
-    color: '#111827',
-    marginBottom: 8,
+    color: '#1a2f1a', // Dark green text
+    marginBottom: 16,
   },
-  filterInfo: {
-    backgroundColor: '#FFF7ED',
-    borderColor: '#FDBA74',
-    borderWidth: 1,
-    borderRadius: 12,
-    padding: 12,
+  statusCard: {
+    backgroundColor: '#ffffff',
+    borderRadius: 20,
+    padding: 16,
+    elevation: 2,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
   },
-  filterText: {
+  cardRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  iconCircle: {
+    width: 45,
+    height: 45,
+    borderRadius: 22.5,
+    backgroundColor: '#d7e5d3',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 12,
+  },
+  cardTextContent: {
+    flex: 1,
+  },
+  averageRatingLabel: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#4b6344',
+  },
+  averageRatingValue: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: '#1a2f1a',
+  },
+  cardDivider: {
+    height: 1,
+    backgroundColor: '#f1f5f1',
+    marginVertical: 12,
+  },
+  infoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  filterTextLabel: {
     fontSize: 13,
-    color: '#7C2D12',
+    color: '#64748b',
+  },
+  filterTextValue: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#1a2f1a',
+  },
+  reviewCard: {
+    marginHorizontal: 20,
+    marginTop: 12,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  reviewHeader: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginBottom: 8,
+  },
+  reviewPrimary: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#1e293b',
+  },
+  reviewRating: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#166534',
+  },
+  reviewComment: {
+    fontSize: 14,
+    color: '#475569',
+    lineHeight: 20,
+  },
+  loadingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 15,
+    justifyContent: 'center',
+  },
+  loadingText: {
+    marginLeft: 8,
+    fontSize: 14,
+    color: '#4b6344',
+  },
+  emptyContainer: {
+    marginTop: 60,
+    alignItems: 'center',
+    opacity: 0.6,
+  },
+  emptyText: {
+    marginTop: 12,
+    fontSize: 16,
+    color: '#64748b',
+    fontWeight: '500',
   },
   errorBanner: {
     marginTop: 12,
     padding: 12,
     borderRadius: 12,
-    backgroundColor: '#FEF2F2',
+    backgroundColor: '#fef2f2',
     borderWidth: 1,
-    borderColor: '#FCA5A5',
+    borderColor: '#fecaca',
   },
   errorBannerTitle: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '800',
-    color: '#991B1B',
-    marginBottom: 4,
+    color: '#991b1b',
   },
   errorBannerText: {
     fontSize: 12,
-    color: '#991B1B',
-  },
-  debugText: {
-    marginTop: 10,
-    fontSize: 12,
-    color: '#6B7280',
-  },
-  loadingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 12,
-  },
-  loadingText: {
-    marginLeft: 8,
-    fontSize: 13,
-    color: '#6B7280',
-  },
-  reviewCard: {
-    marginHorizontal: 16,
-    marginVertical: 6,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: '#E5E7EB',
-    padding: 14,
-  },
-  reviewPrimary: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: '#111827',
-    marginBottom: 6,
-  },
-  reviewRating: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: '#166534',
-    marginBottom: 6,
-  },
-  reviewComment: {
-    fontSize: 13,
-    color: '#166534',
-  },
-  emptyContainer: {
-    padding: 20,
-    alignItems: 'center',
-  },
-  emptyText: {
-    color: '#6B7280',
+    color: '#b91c1c',
   },
 });

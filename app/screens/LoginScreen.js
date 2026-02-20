@@ -92,19 +92,19 @@ export default function LoginScreen() {
                 <View style={styles.headerOverlay}>
                   <View style={styles.brandBlock}>
                     <Image
-                      source={require('../../app/assets/images/freshin10_logo-bg_removed.png')}
+                      source={require('../../app/assets/images/icon.png')}
                       style={styles.brandLogo}
                       resizeMode="contain"
                     />
                   </View>
 
-                  <TouchableOpacity
-                    onPress={toggleLanguage}
-                    activeOpacity={0.85}
-                    style={styles.headerLangPill}
-                  >
-                    <Text style={styles.headerLangText}>EN</Text>
-                  </TouchableOpacity>
+                  <View style={styles.headerLangPill} disabled>
+                    <Image
+                      source={require('../../app/assets/images/YugaYatra - 2 bg removed 1.png')}
+                      style={styles.headerLangLogo}
+                      resizeMode="stretch"
+                    />
+                  </View>
                 </View>
               </ImageBackground>
 
@@ -243,8 +243,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   brandLogo: {
-    width: '100%',
-    height: '100%',
+    width: '100',
+    height: '200',
   },
   headerLangPill: {
     width: 56,
@@ -263,6 +263,10 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '700',
     color: '#111827',
+  },
+  headerLangLogo: {
+    width: 70,
+    height: 70,
   },
   card: {
     width: '100%',

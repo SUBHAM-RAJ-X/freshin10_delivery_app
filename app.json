@@ -1,46 +1,53 @@
 {
+  "$schema": "https://raw.githubusercontent.com/expo/expo/main/docs/public/static/schemas/unversioned/app-config-schema.json",
   "expo": {
     "name": "freshin10-delivery",
     "slug": "freshin10-delivery",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./app/assets/images/icon.png",
+
+    "icon": "./app/assets/images/icon2.png",
+
     "scheme": "freshin10delivery",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
+
+    "splash": {
+      "image": "./app/assets/images/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#FFFFFF"
+    },
+
     "ios": {
       "supportsTablet": true
     },
+
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
-        "foregroundImage": "./app/assets/images/android-icon-foreground.png",
-        "backgroundImage": "./app/assets/images/android-icon-background.png",
-        "monochromeImage": "./app/assets/images/android-icon-monochrome.png"
+        "foregroundImage": "./app/assets/images/icon2.png",
+        "backgroundColor": "#E8F5E9"
+
       },
       "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false
     },
+
     "web": {
       "output": "single",
       "favicon": "./app/assets/images/favicon.png"
     },
+
     "plugins": [
       [
         "expo-splash-screen",
         {
-          "image": "./app/assets/images/splash-icon.png",
-          "imageWidth": 200,
+          "image": "./app/assets/images/splash.png",
           "resizeMode": "contain",
-          "backgroundColor": "#ffffff",
-          "dark": {
-            "backgroundColor": "#000000"
-          }
+          "backgroundColor": "#FFFFFF"
         }
-      ],
-      "expo-font",
-      "expo-web-browser"
+      ]
     ],
+
     "experiments": {
       "reactCompiler": true
     }
